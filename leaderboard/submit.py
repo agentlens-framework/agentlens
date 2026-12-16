@@ -733,11 +733,11 @@ def cmd_publish(args: argparse.Namespace) -> int:
         print("Upload the archive (or rerun with --upload), set trajectories_url, then run open-pr.")
         return 0
     if not args.yes:
-        answer = input(f"Open a public pull request for {args.out.name} on {UPSTREAM}? [y/N] ").strip().lower()
+        answer = input(f"Open a public pull request for {args.out.name} on {getattr(args, 'repo', UPSTREAM)}? [y/N] ").strip().lower()
         if answer not in ("y", "yes"):
             print(f"Not opened. When ready: python leaderboard/submit.py open-pr {args.out}")
             return 0
-    return cmd_open_pr(argparse.Namespace(folder=args.out, dry_run=False))
+    return cmd_open_pr(argparse.Namespace(folder=args.out, dry_run=False, repo=getattr(args, "repo", UPSTREAM)))
 
 
 def cmd_open_pr(args: argparse.Namespace) -> int:
@@ -754,18 +754,30 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
     branch = f"submission/{sub.name}"
     dry = args.dry_run
 
+    target = getattr(args, "repo", None) or UPSTREAM
     user = run(["gh", "api", "user", "--jq", ".login"], dry, capture=True) or "<you>"
-    run(["gh", "repo", "fork", UPSTREAM, "--remote", "--remote-name", "fork"], dry)
-    run(["git", "fetch", "origin", "main"], dry)
-    run(["git", "switch", "-c", branch, "origin/main"], dry)
+    # the target repository as a git remote (added as "target" if no remote points to it)
+    remotes = run(["git", "remote", "-v"], dry, capture=True)
+    base = next((ln.split()[0] for ln in remotes.splitlines() if re.search(rf"[:/]{re.escape(target)}(\.git)?\s", ln + " ")), None)
+    if base is None:
+        base = "target"
+        run(["git", "remote", "add", base, f"https://github.com/{target}.git"], dry)
+    own = target.split("/")[0].lower() == user.lower()
+    if own:
+        push_to, head = base, branch            # your own repository (e.g. a fork for testing): push the branch to it
+    else:
+        run(["gh", "repo", "fork", target, "--remote", "--remote-name", "fork"], dry)
+        push_to, head = "fork", f"{user}:{branch}"
+    run(["git", "fetch", base, "main"], dry)
+    run(["git", "switch", "-c", branch, f"{base}/main"], dry)
     run(["git", "add", str(rel)], dry)
     run(["git", "commit", "-m", f"Add {meta['name']} to the leaderboard"], dry)
-    run(["git", "push", "-u", "fork", branch], dry)
+    run(["git", "push", "-u", push_to, branch], dry)
     body = (f"Leaderboard submission: **{meta['name']}** ({meta['model']}, {meta['agent']}).\n\n"
             f"- Trajectories: {meta['trajectories_url']}\n"
             f"- Harness logs: {meta.get('evaluation_logs_url') or 'not linked'}\n\n"
             "Prepared with `leaderboard/submit.py`. CI re-scores the archive and comments with the result.")
-    run(["gh", "pr", "create", "--repo", UPSTREAM, "--head", f"{user}:{branch}", "--base", "main",
+    run(["gh", "pr", "create", "--repo", target, "--head", head, "--base", "main",
          "--title", f"Leaderboard submission: {meta['name']}", "--body", body], dry)
     return 0
 
@@ -816,6 +828,7 @@ def main() -> None:
     pub = sub.add_parser("publish", help="upload the runs and open the pull request")
     submission_args(pub, out_required=False, runs_option=True)
     pub.add_argument("--yes", action="store_true", help="open the pull request without asking")
+    pub.add_argument("--repo", default=UPSTREAM, help=f"repository to open the pull request on (default: {UPSTREAM}; e.g. your fork, to test)")
     e = sub.add_parser("evaluate", help="run the SWE-bench Verified harness on each attempt")
     e.add_argument("runs", type=Path, help="runs folder")
     eval_args(e)
@@ -824,6 +837,7 @@ def main() -> None:
     o = sub.add_parser("open-pr", help="open the pull request for a prepared submission (needs gh)")
     o.add_argument("folder", type=Path)
     o.add_argument("--dry-run", action="store_true", help="print the commands without running them")
+    o.add_argument("--repo", default=UPSTREAM, help=f"repository to open the pull request on (default: {UPSTREAM}; e.g. your fork, to test)")
     args = ap.parse_args()
     handlers = {"tasks": cmd_tasks, "check": cmd_check, "prepare": cmd_prepare, "open-pr": cmd_open_pr,
                 "evaluate": cmd_evaluate, "publish": cmd_publish, "run": cmd_run}
