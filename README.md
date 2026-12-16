@@ -58,7 +58,8 @@ Each version is a [GitHub release](https://github.com/agentlens-framework/agentl
 
 | Version | Contents |
 |---|---|
-| [v1.1](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1) (latest) | Leaderboard version 1.1: length-robust reference match with edit location, ranked by clean pass rate, automated submissions, and a step-by-step guide to the scoring |
+| [v1.1.1](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.1) (latest) | Submission tools: a quick smoke test on a few tasks, testing the flow on your own fork, and CI checks; scores are those of v1.1 |
+| [v1.1](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1) | Leaderboard version 1.1: length-robust reference match with edit location, ranked by clean pass rate, automated submissions, and a step-by-step guide to the scoring |
 | [v1.0](https://github.com/agentlens-framework/agentlens/releases/tag/v1.0) | The NeurIPS 2026 release: AgentLens SDK, AgentLens-Bench and leaderboard version 1 |
 
 [`leaderboard/CHANGELOG.md`](leaderboard/CHANGELOG.md) lists what each leaderboard version changed.

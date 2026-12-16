@@ -2,7 +2,15 @@
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) shows the current version. Each earlier version keeps its own page, linked from the leaderboard's Versions panel, which also lists the changes made since. Versions are listed in [`versions.json`](versions.json), and [`scoring.py`](scoring.py) defines how each one scores a run.
 
-## Version 1.1 (current)
+## Version 1.1.1 (current)
+
+Submission tools only; leaderboard scores, rankings and the scoring rule are those of version 1.1, and submissions record `leaderboard_version` 1.1.
+
+- CI selects the submission folders of a pull request before it installs the SDK.
+- `submit.py run --tasks` runs, evaluates and scores a few tasks only (for example `--tasks 2 --attempts 1`), to check a setup cheaply before the full run.
+- `submit.py publish --repo` and `open-pr --repo` open the pull request on another repository, such as your own fork, to try the whole flow.
+
+## Version 1.1
 
 - **Length-robust reference match.** Runs are matched against the steps that at least two of a task's reference runs take. Steps are compared by what they do, ignoring shell prefixes such as `cd`, and paths end where at least two runs end where possible. A run is measured against what known-good runs share, not against one run's detours, and within a task the score does not depend on run length (rank correlation −0.01).
 - **Edit location** ([`edits.py`](edits.py)). A quarter of the score asks whether the run contains a known fix: how much of the closest reference run's set of changed functions it also changed.
