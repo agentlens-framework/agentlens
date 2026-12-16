@@ -1,0 +1,39 @@
+# AgentLens leaderboard changelog
+
+The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) shows the current version. Each earlier version keeps its own page, linked from the leaderboard's Versions panel, which also lists the changes made since. Versions are listed in [`versions.json`](versions.json), and [`scoring.py`](scoring.py) defines how each one scores a run.
+
+## Version 1.1 (current)
+
+- **Length-robust reference match.** Runs are matched against the steps that at least two of a task's reference runs take. Steps are compared by what they do, ignoring shell prefixes such as `cd`, and paths end where at least two runs end where possible. A run is measured against what known-good runs share, not against one run's detours, and within a task the score does not depend on run length (rank correlation −0.01).
+- **Edit location** ([`edits.py`](edits.py)). A quarter of the score asks whether the run contains a known fix: how much of the closest reference run's set of changed functions it also changed.
+  - A function next to one of those in the call chain earns partial credit, as does one in the same file.
+  - A run that contains any known fix gets full marks on this part, whatever else it changed, so combining approaches is never penalised.
+  - Functions come from the repository at the task's base commit.
+- **Outcome reported separately.** The score does not include the outcome; it is the pass rate.
+- **Ranked by clean pass rate.** The table is ranked by the share of runs that pass and are not Lucky: a model ranks high by solving tasks, and by solving them soundly. Quality, the average over passing runs, is shown alongside.
+- **Unlucky fails.** Failing runs that score in the Ideal band (78 and above) form their own tier: runs that went about the fix well and still failed, typically with a subtly wrong change in the right place. Each model's details list the tasks where this happens.
+- **Submissions scored like the baseline models.** Each baseline model is compared with reference runs from the other models. A submitted run is compared with each baseline model's reference set in turn (7 or 8 per task) and the scores are averaged. Submitters send only their own runs, and they are never added to a reference. On two tasks that only one other model solved (astropy-13236, seaborn-3069), 7 baseline runs (4 of Opus 4.5, 3 of Sonnet 4.5) use a fallback reference that includes runs of their own model.
+- **Every task counts equally.** Each task has the same weight in every percentage, shared by its runs, and a task a model has no runs on counts as failed (GPT-4o and GPT-4.1 each have one). Submissions have exactly 5 runs of every task. The clean pass rate shows a 95% interval for re-running the same tasks.
+- **Tiers.** Set so that each tier's overall share across the reference models is as close as possible to version 1.
+
+  | Tier | Version 1.1 cutoff | Version 1 cutoff |
+  |---|---|---|
+  | Ideal | 78 and above | 70 and above |
+  | Lucky | below 58 | below 47 |
+  | Unlucky fail | 78 and above | – |
+  | Partial-fail | 57 to below 78 | 40 and above |
+
+- **On the reference models,** compared with version 1's score without its outcome term:
+
+  | Measure | Version 1.1 | Version 1 |
+  |---|---|---|
+  | Separation of passing from failing runs of the same task (AUC) | 0.78 | 0.74 |
+  | Variation across reference draws (points) | 4.7 | 5.3 |
+  | Gap between newer and older models (points) | 0.8 | 3.1 |
+
+- Tasks, reference runs and draws are the same as in version 1.
+
+## Version 1
+
+- 47 tasks from **SWE-bench Verified**, scored with the AgentLens quality score: 0.25 coverage + 0.25 coherence + 0.18 stage completeness + 0.12 workflow similarity + 0.10 F1 + 0.10 outcome. Runs are matched against PTAs merged from up to five reference runs.
+- Tiers: Ideal at 70 and above, Lucky below 47, Partial-fail at 40 and above.

@@ -1,0 +1,2 @@
+# The root .gitignore excludes lib/ (packaging output); matplotlib keeps its source there.
+!lib/

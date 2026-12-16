@@ -4,7 +4,9 @@ Code and data for **[AgentLens: Revealing The Lucky Pass Problem in SWE-Agent Ev
 
 Priyam Sahoo, Gaurav Mittal, Xiaomin Li, Shengjie Ma, Benjamin Steenhoek, Pingping Lin, Yu Hu
 
-[[Project Page]](https://agentlens-framework.github.io/agentlens/) [[Paper]](https://arxiv.org/abs/2605.12925) [[NeurIPS 2026 Poster]](https://neurips.cc/virtual/2026/loc/sydney/poster/138951)
+[[Project Page]](https://agentlens-framework.github.io/agentlens/) [[Paper]](https://arxiv.org/abs/2605.12925) [[NeurIPS 2026 Poster]](https://neurips.cc/virtual/2026/loc/sydney/poster/138951) [[Leaderboard]](https://agentlens-framework.github.io/agentlens/leaderboard.html)
+
+[![Latest release](https://img.shields.io/github/v/release/agentlens-framework/agentlens?label=latest%20release)](https://github.com/agentlens-framework/agentlens/releases/latest)
 
 AgentLens evaluates *how* a coding agent solved a task, not only whether its patch passed the tests. It:
 
@@ -47,6 +49,19 @@ A benchmark dataset of **1,815 fully-annotated coding agent trajectories** acros
 | Quality tiers | Ideal (20.2%), Solid (69.1%), Lucky (10.7%) |
 
 See [`agentlens-bench/README.md`](agentlens-bench/README.md) for full documentation, column reference, and usage examples.
+
+## Leaderboard and releases
+
+The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 47 tasks from SWE-bench Verified by how often they solve them through a sound process. To submit your agent, see [`leaderboard/README.md`](leaderboard/README.md).
+
+Each version is a [GitHub release](https://github.com/agentlens-framework/agentlens/releases). The live leaderboard always shows the latest version, and earlier versions keep their own pages, linked from the leaderboard's Versions panel.
+
+| Version | Contents |
+|---|---|
+| [v1.1](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1) (latest) | Leaderboard version 1.1: length-robust reference match with edit location, ranked by clean pass rate, automated submissions, and a step-by-step guide to the scoring |
+| [v1.0](https://github.com/agentlens-framework/agentlens/releases/tag/v1.0) | The NeurIPS 2026 release: AgentLens SDK, AgentLens-Bench and leaderboard version 1 |
+
+[`leaderboard/CHANGELOG.md`](leaderboard/CHANGELOG.md) lists what each leaderboard version changed.
 
 ## Citation
 

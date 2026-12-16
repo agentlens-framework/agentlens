@@ -1,0 +1,38 @@
+name: Leaderboard tests
+
+on:
+  pull_request:
+    paths:
+      - "leaderboard/**.py"
+      - "sdk/**"
+      - ".github/workflows/leaderboard-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "leaderboard/**.py"
+      - "sdk/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Install the SDK
+        run: pip install --quiet ./sdk
+
+      - name: Submission tools
+        run: python -m unittest discover -s leaderboard/tests -v
+
+      - name: Leaderboard page builds
+        run: python leaderboard/build.py

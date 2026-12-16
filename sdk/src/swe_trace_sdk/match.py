@@ -444,6 +444,7 @@ def run(
     matcher: str = "subsequence_coverage",
     use_llm: bool = False,
     gt_strategy: str = "best_match",
+    max_paths: int = 50,
 ) -> MatchResult:
     """Match *candidate* against *ground_truth*.
 
@@ -468,6 +469,8 @@ def run(
         intent stages, independent of the candidate.  This gives a
         fixed reference so all candidates are scored against the same
         denominator, enabling fairer cross-agent comparison.
+    max_paths : int
+        Cap on the ground-truth paths enumerated (default 50).
 
     Returns
     -------
@@ -475,7 +478,7 @@ def run(
     """
     eq = StateEquivalence(use_llm=use_llm)
 
-    gt_paths = _enumerate_paths(ground_truth)
+    gt_paths = _enumerate_paths(ground_truth, max_paths=max_paths)
     cand_paths = _enumerate_paths(candidate)
 
     # Cap the number of ground-truth paths to avoid combinatorial explosion.

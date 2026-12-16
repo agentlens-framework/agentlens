@@ -1,0 +1,50 @@
+{
+  "current": "v1.1",
+  "versions": [
+    {
+      "id": "v1.1",
+      "label": "Version 1.1",
+      "references": "references/v1.json",
+      "scores": "results/v1.1_scores.csv",
+      "thresholds": {
+        "ideal_min": 78,
+        "lucky_max": 58,
+        "partial_fail_min": 57
+      },
+      "default_sort": "clean_pass",
+      "unlucky_fail": true,
+      "task_weighted": true,
+      "lede": "Coding agents on 47 tasks from <strong>SWE-bench Verified</strong>, ranked by how often they solve them through a sound process, not by pass rate alone.",
+      "score_label": "Quality",
+      "quality_note": "Average quality (0–100) of the model's passing runs, with every task counting equally, and a 95% confidence interval. It compares each run with the task's known-good runs: 75% from how closely it follows the steps they share, and 25% from whether it changed the code one of them changed. The outcome is not included.",
+      "method": "A run's quality compares it with the task's known-good runs, without the outcome: 75% from how closely it follows the steps that at least two of the (up to five) reference runs take, and 25% from how much of the closest known-good fix it contains (the functions one reference run changed). The outcome is the pass rate.",
+      "changes": [
+        "<strong>Length-robust reference match.</strong> Runs are matched against the steps that at least two of a task's reference runs take, compared by what each step does (ignoring shell prefixes such as <code>cd</code>), with paths ending where at least two runs end where possible. A run is measured against what known-good runs share, not against one run's detours, and within a task the score does not depend on run length (rank correlation −0.01).",
+        "<strong>Edit location.</strong> A quarter of the score asks whether the run contains a known fix: how much of the closest reference run's set of changed functions it also changed, with partial credit for a function next to it in the call chain or in the same file. A run that contains any known fix gets full marks on this part, whatever else it changed, so combining approaches is never penalised. Functions come from the repository at the task's base commit.",
+        "<strong>Outcome reported separately.</strong> The score does not include the outcome; it is the pass rate.",
+        "<strong>Ranked by clean pass rate.</strong> The table is ranked by the share of runs that pass and are not Lucky: a model ranks high by solving tasks, and by solving them soundly. Quality, the average over passing runs, is shown alongside.",
+        "<strong>Unlucky fails.</strong> Failing runs that score in the Ideal band form their own tier: runs that went about the fix well and still failed, typically with a subtly wrong change in the right place. Each model's details list the tasks where this happens.",
+        "<strong>Submissions scored like the baseline models.</strong> Each baseline model is compared with reference runs from the other models. A submitted run is compared with each baseline model's reference set in turn and the scores are averaged. Submitters send only their own runs, and they are never added to a reference. On two tasks that only one other model solved (astropy-13236, seaborn-3069), 7 baseline runs use a fallback reference that includes runs of their own model; each model's details show how many.",
+        "<strong>Every task counts equally.</strong> Each task has the same weight in every percentage, shared by its runs, and a task a model has no runs on counts as failed. Submissions have exactly 5 runs of every task. The clean pass rate shows how much it could move if the model ran the same tasks again.",
+        "<strong>Tiers:</strong> Ideal at 78 and above, Lucky below 58, Unlucky fail at 78 and above, Partial-fail from 57, set so that each tier's overall share across the reference models is as close as possible to version 1.",
+        "<strong>On the reference models.</strong> Compared with version 1's score without its outcome term: passing and failing runs of the same task separate better (AUC 0.78 against 0.74), scores vary less across reference draws (4.7 points against 5.3), and newer models that solve tasks in fewer steps score on par with older ones (a gap of 0.8 points, against 3.1).",
+        "Tasks, reference runs and draws are the same as in version 1."
+      ]
+    },
+    {
+      "id": "v1",
+      "label": "Version 1",
+      "references": "references/v1.json",
+      "scores": "results/v1_scores.csv",
+      "thresholds": {
+        "ideal_min": 70,
+        "lucky_max": 47,
+        "partial_fail_min": 40
+      },
+      "method": "A run's quality is the AgentLens quality score: 0.25 coverage + 0.25 coherence + 0.18 stage completeness + 0.12 workflow similarity + 0.10 F1 + 0.10 outcome, measured against the PTA merged from up to five reference runs.",
+      "changes": [
+        "47 tasks from <strong>SWE-bench Verified</strong>, scored with the AgentLens quality score against PTAs merged from up to five reference runs. Tiers: Ideal at 70 and above, Lucky below 47, Partial-fail at 40 and above."
+      ]
+    }
+  ]
+}

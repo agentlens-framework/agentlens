@@ -1,0 +1,41 @@
+name: Comment on leaderboard submission
+
+# Posts the report from leaderboard-verify.yml on the pull request. This runs
+# in the base repository with write access to pull requests, so it never checks
+# out or runs code from the pull request; it only reads the report artifact.
+
+on:
+  workflow_run:
+    workflows: ["Verify leaderboard submission"]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run download "$RUN_ID" --repo "$REPO" --name submission-report --dir report
+
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          pr=$(cat report/pr_number)
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo "Invalid pull request number"; exit 1; }
+          if [ ! -s report/report.md ]; then
+            printf '## AgentLens leaderboard submission check\n\nThe check ended (%s) without a report. See the workflow logs.\n' \
+              "$CONCLUSION" > report/report.md
+          fi
+          gh pr comment "$pr" --repo "$REPO" --body-file report/report.md --edit-last 2>/dev/null \
+            || gh pr comment "$pr" --repo "$REPO" --body-file report/report.md

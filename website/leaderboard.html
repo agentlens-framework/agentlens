@@ -7,7 +7,7 @@
 <meta name="description" content="Process-quality leaderboard for SWE agents on AgentLens-Bench. Models ranked by AgentLens quality score, not pass rate.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
 <style>
 /* Layout: same centered column system as the project page, widened for the table; rows expand in place into a three-part detail panel. */
 :root {
@@ -18,11 +18,14 @@
   --rule: #e4e7ec;
   --panel: #f7f8fa;
   --row-hover: #f6f8fb;
+  --primary-bg: #eef3fa;
+  --primary-bg-hover: #e4ecf7;
   --accent: #2c5a9a;
   --code-bg: #f5f7fa;
   --ideal: #3aa466;
   --solid: #e5b23c;
   --lucky: #d9534a;
+  --unlucky: #7b61c4;
   --ideal-band: #e8f5ec;
   --solid-band: #fdf5e2;
   --lucky-band: #fbe9e8;
@@ -30,7 +33,7 @@
   --up: #2e8a57;
   --down: #c2413a;
 
-  --font-display: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font-display: var(--font-body);   /* headings use the body font */
   --font-body: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -70,8 +73,15 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 header { text-align: center; display: grid; gap: 14px; justify-items: center; }
 .crumb { font: 500 var(--tiny)/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); text-decoration: none; }
 .crumb:hover { color: var(--accent); }
-h1 { margin: 0; font: 600 var(--h1)/1.15 var(--font-display); letter-spacing: -0.01em; text-wrap: balance; }
+h1 { margin: 0; font: 600 var(--h1)/1.15 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
 .lede { margin: 0; max-width: 60ch; color: var(--muted); text-wrap: balance; }
+.explain { display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; padding: 9px 16px; border: 1px solid var(--rule); border-radius: 999px;
+  color: var(--ink); text-decoration: none; font-size: var(--small); font-weight: 500; background: #fff; transition: border-color .2s, box-shadow .2s; }
+.explain:hover { border-color: var(--accent); box-shadow: 0 0 0 3px #e8eef8; }
+.explain-dots { display: inline-flex; gap: 3px; }
+.explain-more { margin: 14px 0 0; font-size: var(--small); }
+.explain-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ideal); }
+.explain-dots i:nth-child(2) { background: var(--solid); } .explain-dots i:nth-child(3) { background: var(--lucky); }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); font: 500 var(--tiny)/1.4 var(--font-body); }
 
 /* Table */
@@ -108,6 +118,12 @@ tr.row:nth-of-type(-n+3) td.rank { color: var(--ink); }
 .model-meta { display: block; color: var(--muted); font-size: var(--tiny); line-height: 1.4; }
 .badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--code-bg); color: var(--muted); font: 500 0.72rem/1.6 var(--font-body); vertical-align: 1px; }
 td.quality { font: 600 1.05rem/1 var(--font-display); }
+/* the column the table is ranked by */
+th.primary, td.primary { background: var(--primary-bg); }
+th.primary button, th.primary .tip { color: var(--accent); }
+td.primary { color: var(--accent); }
+td.primary .ci { color: #6f86a8; }
+tbody tr.row:hover td.primary, tbody tr.row.open td.primary { background: var(--primary-bg-hover); }
 td.quality small .ci { color: var(--faint); }
 
 .mix { display: inline-flex; width: 132px; height: 9px; border-radius: 999px; overflow: hidden; background: var(--rule); vertical-align: middle; }
@@ -132,7 +148,9 @@ tr.detail td { padding: 0; background: var(--panel); white-space: normal; text-a
 .kv { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: var(--small); font-variant-numeric: tabular-nums; }
 .kv .sw { width: 10px; height: 10px; border-radius: 2px; }
 .kv .num { text-align: right; }
+.kv .uf { background: var(--unlucky); }
 .kv .pf { background: var(--faint); }
+
 .kv .ot { background: var(--rule); }
 .kv .pct { color: var(--muted); font-size: var(--tiny); }
 .kv .sep { grid-column: 1 / -1; height: 1px; background: var(--rule); margin: 4px 0; }
@@ -160,16 +178,65 @@ ol.steps li { counter-increment: step; display: grid; grid-template-columns: 2em
 ol.steps li::before { content: counter(step); font: 600 1.15rem/1.5 var(--font-display); color: var(--muted); text-align: center; }
 code { font: 400 0.88em/1 var(--font-mono); background: var(--code-bg); padding: 2px 5px; border-radius: 4px; hyphens: none; -webkit-hyphens: none; overflow-wrap: anywhere; }
 ol.steps li > div { display: grid; gap: 10px; min-width: 0; }
+#submit ol.steps li { text-align: left; hyphens: manual; -webkit-hyphens: manual; }
 pre { margin: 0; padding: 12px 14px; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; font: 400 0.8rem/1.6 var(--font-mono); text-align: left; hyphens: none; }
 pre code { background: none; padding: 0; font: inherit; }
+[hidden] { display: none !important; }
+.tip { border-bottom: 1px dotted var(--faint); cursor: help; }
+th .tip { border-bottom-color: #c3c9d2; }
+.tipbox { position: absolute; z-index: 60; display: none; max-width: 270px; padding: 8px 11px; border-radius: 7px; background: var(--ink); color: #fff;
+  font: 400 0.78rem/1.5 var(--font-body); text-align: left; white-space: normal; pointer-events: none; box-shadow: 0 4px 14px rgba(22, 27, 36, .18); }
+ul.plain { margin: 0; padding-left: 1.1em; }
+ul.plain li { margin-bottom: 4px; }
+.layout-v1 .v11, .layout-v11 .v1only { display: none; }
+.checks { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; font-size: var(--tiny); margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.checks h4 { grid-column: 1 / -1; margin: 0 0 2px; }
+.checks .num { font-variant-numeric: tabular-nums; text-align: right; }
 .center { text-align: center; }
+.nav-toggle { position: fixed; top: 16px; left: 16px; z-index: 20; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--ink); font: 500 var(--tiny)/1 var(--font-body); cursor: pointer; }
+.nav-toggle:hover { border-color: var(--muted); }
+.nav-toggle svg { width: 14px; height: 14px; }
+.nav-toggle:focus-visible, .drawer a:focus-visible, .drawer-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drawer-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(22, 27, 36, 0.28); }
+.drawer { position: fixed; top: 0; bottom: 0; left: 0; z-index: 31; width: min(300px, 86vw); padding: 22px 20px; background: var(--bg); border-right: 1px solid var(--rule); box-shadow: 0 8px 30px rgba(22, 27, 36, 0.12); overflow-y: auto; display: grid; align-content: start; gap: 18px; }
+.drawer[hidden], .drawer-backdrop[hidden] { display: none; }
+.drawer header { display: flex; align-items: center; justify-content: space-between; text-align: left; }
+.drawer h2 { margin: 0; font: 600 1.05rem/1.3 var(--font-display); }
+.drawer-close { all: unset; cursor: pointer; font-size: 1.3rem; line-height: 1; color: var(--muted); padding: 2px 6px; }
+.drawer h3 { margin: 0 0 6px; font: 600 var(--tiny)/1.3 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.drawer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.drawer a { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: var(--small); }
+.drawer a:hover { background: var(--row-hover); }
+.drawer a[aria-current="page"] { background: var(--panel); font-weight: 600; }
+.drawer a small { color: var(--muted); font-weight: 400; }
+.version-banner { margin: 0; padding: 10px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--muted); font-size: var(--small); text-align: center; }
+#changes ul { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; }
+#changes li { text-align: left; }
+#changes h3 { margin: 18px 0 10px; font: 600 1.05rem/1.3 var(--font-display); }
+table.pool { width: 100%; border-collapse: collapse; font-size: var(--tiny); margin-top: 14px; }
+table.pool th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--rule); padding: 6px 8px; }
+table.pool td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+table.pool td.share { width: 42%; }
+.sharebar { display: flex; align-items: center; gap: 8px; }
+.sharebar i { display: block; height: 8px; border-radius: 999px; background: var(--bar); }
+.sharebar span { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 3.2em; }
+details.tasks { margin-top: 18px; border-top: 1px solid var(--rule); padding-top: 12px; }
+details.tasks summary { cursor: pointer; font-weight: 600; font-size: var(--tiny); color: var(--ink); }
+details.tasks p { font-size: var(--tiny); color: var(--muted); margin: 10px 0 0; }
+.task-wrap { overflow-x: auto; }
+table.pool td.models { font-size: 0.74rem; color: var(--muted); line-height: 1.5; white-space: normal; min-width: 16em; }
+table.pool th { white-space: normal; }
+table.pool td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 footer { color: var(--muted); font-size: var(--tiny); border-top: 1px solid var(--rule); padding-top: 20px; text-align: center; }
 
 @media (max-width: 760px) {
   .panel { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 18px 16px 20px; }
+  /* the table scrolls sideways on narrow screens; keep the details panel in view */
+  .detail .panel { position: sticky; left: 0; box-sizing: border-box; }
 }
 @media (max-width: 560px) {
-  .page { padding-inline: 16px; padding-block: 40px 56px; gap: 44px; }
+  .page { padding-inline: 16px; padding-block: 72px 56px; gap: 44px; }
+  .nav-toggle { position: absolute; top: 14px; left: 16px; }
   dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   dd { margin-bottom: 10px; }
 }
@@ -177,37 +244,40 @@ footer { color: var(--muted); font-size: var(--tiny); border-top: 1px solid var(
 </style>
 </head>
 <body>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="versions-nav">
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>Versions
+</button>
+<div class="drawer-backdrop" id="nav-backdrop" hidden></div>
+<nav class="drawer" id="versions-nav" aria-label="Leaderboard versions" hidden>
+  <header><h2>Leaderboard versions</h2><button type="button" class="drawer-close" id="nav-close" aria-label="Close">×</button></header>
+  <div><h3>Current</h3><ul id="nav-current"></ul></div>
+  <div id="nav-previous-wrap"><h3>Previous versions</h3><ul id="nav-previous"></ul></div>
+</nav>
 <main class="page" lang="en">
 
   <header>
     <a class="crumb" href="./">AgentLens · NeurIPS 2026</a>
     <h1>AgentLens Leaderboard</h1>
-    <p class="lede">Coding agents on AgentLens-Bench, ranked by how well they solve tasks rather than how often. Quality is the mean AgentLens score of each model's passing trajectories.</p>
+    <span class="pill" id="version-pill">Version 1.1</span>
+    <p class="lede" id="lede">Coding agents on 47 tasks from <strong>SWE-bench Verified</strong>, ranked by how well they solve them rather than how often.</p>
+    <a class="explain" id="explain-link" href="scoring.html"><span class="explain-dots" aria-hidden="true"><i></i><i></i><i></i></span>How scores are computed, step by step<span aria-hidden="true">→</span></a>
   </header>
+
+  <p class="version-banner" id="version-banner" hidden></p>
 
   <div class="board">
     <div class="table-wrap">
       <table id="board">
         <thead>
-          <tr>
-            <th scope="col" aria-label="Details"></th>
-            <th scope="col">#</th>
-            <th scope="col" class="left">Model</th>
-            <th scope="col" data-key="quality" aria-sort="descending"><button type="button" class="sort">Quality</button></th>
-            <th scope="col">Tier mix</th>
-            <th scope="col" data-key="pass_rate"><button type="button" class="sort">Pass %</button></th>
-            <th scope="col" data-key="delta"><button type="button" class="sort">vs pass rate</button></th>
-            <th scope="col" data-key="lucky"><button type="button" class="sort">Lucky %</button></th>
-            <th scope="col" data-key="trajectories"><button type="button" class="sort">Runs</button></th>
-          </tr>
+          <tr id="board-head"></tr>
         </thead>
         <tbody></tbody>
       </table>
     </div>
-    <div class="legend" aria-hidden="true">
-      <span><i class="i"></i>Ideal (score ≥ 70)</span>
-      <span><i class="s"></i>Solid</span>
-      <span><i class="l"></i>Lucky (score &lt; 47)</span>
+    <div class="legend">
+      <span><i class="i"></i><span id="legend-ideal" class="tip" tabindex="0">Ideal</span></span>
+      <span><i class="s"></i><span id="legend-solid" class="tip" tabindex="0">Solid</span></span>
+      <span><i class="l"></i><span id="legend-lucky" class="tip" tabindex="0">Lucky</span></span>
     </div>
     <p class="hint">Click a row for its score distribution, tiers, and wasted steps.</p>
   </div>
@@ -215,40 +285,79 @@ footer { color: var(--muted); font-size: var(--tiny); border-top: 1px solid var(
   <section class="narrow" id="columns">
     <h2>Reading the table</h2>
     <dl>
-      <dt>Quality</dt><dd>Mean AgentLens quality score (0–100) over the model's passing trajectories, with a 95% confidence interval.</dd>
-      <dt>Tier mix</dt><dd>Share of passing trajectories that are Ideal, Solid, or Lucky. A Lucky Pass reaches a correct patch through a weak process.</dd>
-      <dt>vs pass rate</dt><dd>How many places the model moves when ranked by quality instead of pass rate.</dd>
+      <dt class="v11">Clean pass %</dt><dd class="v11">Share of runs that pass and are not Lucky: how often the model succeeds through a sound process. The table is ranked by it. The ± shows how much it could move if the model ran the same tasks again (95%), so models within it of each other are effectively tied.</dd>
+      <dt>Pass %</dt><dd>Share of runs that pass the task's tests.</dd>
+      <dt id="score-dt">Quality</dt><dd id="score-dd">Mean AgentLens score (0–100) of the model's passing trajectories, with a 95% confidence interval.</dd>
+      <dt>Tier mix</dt><dd>Share of passing trajectories that are Ideal, Solid, or Lucky, by that score. A Lucky Pass reaches a correct patch through a weak process.</dd>
+      <dt>Lucky %</dt><dd>Share of passing runs that are Lucky passes: a passing patch reached through a weak process.</dd>
+      <dt class="v11">Unlucky fail %</dt><dd class="v11">Share of failing runs that score in the Ideal band: runs that went about the fix well and still failed, typically a subtly wrong change in the right place.</dd>
+      <dt class="v1only">vs pass rate</dt><dd class="v1only">How many places the model moves when ranked by quality instead of pass rate.</dd>
+      <dt class="v11">Every task counts equally</dt><dd class="v11">Every percentage gives each task the same weight, however many runs it has, and a task the model has no runs on counts as failed. Submissions have exactly 5 runs of every task.</dd>
     </dl>
+  </section>
+
+  <section class="narrow" id="reference">
+    <h2>What your agent is scored against</h2>
+    <dl>
+      <dt>Tasks</dt><dd id="ref-tasks"></dd>
+      <dt>References</dt><dd id="ref-pool"></dd>
+      <dt>Your runs</dt><dd id="ref-yours"></dd>
+    </dl>
+    <table class="pool" id="pool">
+      <thead><tr><th scope="col">Model</th><th scope="col">Organization</th><th scope="col">Reference runs</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <details class="tasks" id="task-refs">
+      <summary>Reference runs for each task</summary>
+      <p id="task-refs-note"></p>
+      <div class="task-wrap">
+        <table class="pool" id="task-table">
+          <thead><tr><th scope="col">Task</th><th scope="col">Reference runs, by model</th><th scope="col" style="white-space: nowrap">Graph size</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
   </section>
 
   <section class="narrow" id="protocol">
     <h2>How scores are computed</h2>
     <ol class="steps">
-      <li>For each task, AgentLens merges five passing runs of that task into a reference PTA, the space of known-good solutions. Every run is scored against a reference that does not contain it.</li>
-      <li>A model's runs are scored only against runs from other models. Including its own runs would raise its score by about three points per same-model donor, an advantage a new agent never gets.</li>
-      <li>The five donors are drawn at random. Every run is scored under five fixed draws, and the table averages them, because a single draw can shift scores by a few points.</li>
-      <li><span>The donor lists for every draw, task, and model are <a id="refs-link" href="#">published</a>, and scoring needs no LLM calls, so every number on this page can be reproduced exactly.</span></li>
+      <li>For each task, AgentLens merges up to five passing runs of that task into a reference PTA, the space of known-good solutions. Every run is scored against a reference that does not contain it.</li>
+      <li id="method"></li>
+      <li>A model's runs are scored against runs from other models. Including its own runs would raise its score, an advantage a new agent never gets. On the few tasks that only one other model solved, a fallback reference that includes the model's own runs is used; each model's details show how many runs this affects.</li>
+      <li>The five reference runs are drawn at random. Every run is scored under five fixed draws, and the table averages them.</li>
+      <li><span>The reference runs for every draw, task, and model are <a id="refs-link" href="#">published</a>, and scoring needs no LLM calls, so every number on this page can be reproduced exactly.</span></li>
     </ol>
+    <p class="explain-more" id="explain-more"><a href="scoring.html">See every step with figures and a score calculator →</a></p>
     <p class="center" id="protocol-note"></p>
+  </section>
+
+  <section class="narrow" id="changes" hidden>
+    <h2 id="changes-title">What changed since this version</h2>
+    <div id="changes-list"></div>
   </section>
 
   <section class="narrow" id="submit">
     <h2>Submit your agent</h2>
-    <p class="center">Run the benchmark with your own model and harness, score the runs locally, and send us the results.</p>
     <ol class="steps">
-      <li><div><span>Download the repository and install the scorer. It contains the 47 tasks (<code>agentlens-bench/annotations/tasks.csv</code>), the reference runs, and the scoring code. Scoring runs on CPU and needs no API keys.</span>
+      <li><div><span><strong>Get the benchmark.</strong></span>
 <pre><code>git clone https://github.com/agentlens-framework/agentlens
 cd agentlens &amp;&amp; pip install ./sdk</code></pre></div></li>
-      <li><span>Run your agent on each of the 47 SWE-bench Verified tasks, five times per task, and check every patch with the official SWE-bench harness. Any harness works if it saves OpenHands or ATIF trajectories.</span></li>
-      <li><div><span>List your runs in a CSV file, one row per run: the task, the path to its trajectory file, and whether the harness marked it resolved.</span>
-<pre><code>task_id,trajectory,resolved
-django__django-11066,runs/django-11066/run1.json,true</code></pre></div></li>
-      <li><div><span>Score the runs. This uses the same five reference draws as every model on this page and prints your quality score, pass rate, and Lucky rate.</span>
-<pre><code>python leaderboard/score_submission.py runs.csv --format openhands \
-  --name "My Agent" --model "my-model" --agent "MyHarness" \
-  --trajectories-url https://example.org/my-trajectories \
-  --out leaderboard/submissions/my-agent</code></pre></div></li>
-      <li><span>Open a pull request that adds your <code>leaderboard/submissions/my-agent</code> folder. We re-score your trajectories from the link you provide and add your agent to this page.</span></li>
+      <li><div><span><strong>Run and score.</strong> Agents run in the OpenHands harness. Give <code>run</code> your model's LLM config: it sets up OpenHands, runs it 5 times on each of the 47 tasks, evaluates the patches with the SWE-bench Verified harness, and scores the runs with AgentLens.</span>
+<pre><code>echo '{"model": "anthropic/claude-sonnet-4-5", "api_key": "sk-..."}' &gt; llm.json
+python leaderboard/submit.py run --openhands --llm-config llm.json --attempts 5 --jobs 4</code></pre>
+<span>Example output:</span>
+<pre><code>Building OpenHands Docker images for the 47 tasks (once) ...
+OpenHands, attempt 1 of 5: 47 tasks (max 100 steps each) ...
+  imported 47 of 47 runs into runs/attempt-1
+  ...
+attempt-1: evaluating 47 patches with the SWE-bench Verified harness
+  ...
+AgentLens leaderboard, Version 1.1 · 235 runs on 47 tasks · clean pass rate 55.7% · pass rate 61.7% · quality 67.2 · Lucky 9.8% · Unlucky fail 3.1%</code></pre>
+<span>Already ran OpenHands on SWE-bench Verified? Import its results with <code>--from-openhands output.jsonl</code> (one file per attempt).</span></div></li>
+      <li><div><span><strong>Publish.</strong> This uploads your runs and opens the pull request. CI re-scores them and comments with your rank; after a maintainer merges, your agent appears on this page.</span>
+<pre><code>python leaderboard/submit.py publish \
+  --name "My Agent" --model "my-model" --upload hf:your-name/agentlens-runs</code></pre></div></li>
     </ol>
     <p class="center"><a id="guide-link" href="#">Full submission guide</a></p>
   </section>
@@ -256,19 +365,80 @@ django__django-11066,runs/django-11066/run1.json,true</code></pre></div></li>
   <footer><a href="./">Project page</a> · <a href="https://arxiv.org/abs/2605.12925">Paper</a> · <a href="https://github.com/agentlens-framework/agentlens">Code</a></footer>
 </main>
 
-<script id="leaderboard-data" type="application/json">{"benchmark":"AgentLens-Bench (47 SWE-bench Verified tasks)","thresholds":{"ideal_min":70,"lucky_max":47,"partial_fail_min":40},"protocol":{"version":"v1","k":5,"seeds":[42,1,2,3,4],"references_url":"https://github.com/agentlens-framework/agentlens/blob/main/leaderboard/references/v1.json"},"repo_url":"https://github.com/agentlens-framework/agentlens","hist_bin":5,"entries":[{"id":"sonnet-4.5","model":"Claude Sonnet 4.5","org":"Anthropic","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":227,"tasks":47,"pass_rate":86.8,"quality":65.4,"ci95":0.5,"draw_sd":0.3,"draws":5,"ideal":26.8,"lucky":1.2,"fallback_runs":3,"waste":{"regression_loops":24.1,"blind_retries":3.9,"redundant_steps":3.0,"unnecessary_exploration":0.3,"cyclic_patterns":2.8},"counts":{"passing":197,"failing":30,"ideal":53,"lucky":2,"partial_fail":29,"solid":142,"off_track":1},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.2,2.6,4.0,18.0,49.6,68.8,52.0,0.8,0.0,0.0,0.0,0.0],"solid":72.0,"quality_rank":1,"pass_rank":2},{"id":"gpt-4o","model":"GPT-4o","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":209,"tasks":46,"pass_rate":34.9,"quality":63.7,"ci95":1.5,"draw_sd":2.4,"draws":5,"ideal":28.5,"lucky":3.3,"fallback_runs":0,"waste":{"regression_loops":2.4,"blind_retries":1.9,"redundant_steps":1.5,"unnecessary_exploration":0.0,"cyclic_patterns":1.9},"counts":{"passing":73,"failing":136,"ideal":21,"lucky":2,"partial_fail":107,"solid":50,"off_track":29},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.4,1.6,2.2,6.8,12.4,14.4,14.4,13.0,5.2,2.4,0.2,0.0,0.0],"solid":68.2,"quality_rank":2,"pass_rank":8},{"id":"opus-4.5","model":"Claude Opus 4.5","org":"Anthropic","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":223,"tasks":47,"pass_rate":87.9,"quality":63.7,"ci95":0.6,"draw_sd":0.2,"draws":5,"ideal":19.0,"lucky":0.6,"fallback_runs":4,"waste":{"regression_loops":4.5,"blind_retries":1.1,"redundant_steps":2.0,"unnecessary_exploration":0.1,"cyclic_patterns":2.0},"counts":{"passing":196,"failing":27,"ideal":37,"lucky":1,"partial_fail":24,"solid":158,"off_track":3},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,4.2,11.6,32.0,52.4,58.4,32.4,4.6,0.2,0.0,0.0,0.0],"solid":80.4,"quality_rank":2,"pass_rank":1},{"id":"gemini-2.5-pro","model":"Gemini 2.5 Pro","org":"Google","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":245,"tasks":47,"pass_rate":42.9,"quality":58.4,"ci95":1.4,"draw_sd":1.2,"draws":5,"ideal":12.8,"lucky":12.4,"fallback_runs":0,"waste":{"regression_loops":1.9,"blind_retries":1.5,"redundant_steps":0.5,"unnecessary_exploration":0.1,"cyclic_patterns":1.6},"counts":{"passing":105,"failing":140,"ideal":13,"lucky":13,"partial_fail":69,"solid":79,"off_track":71},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,1.2,1.4,6.0,10.0,16.4,18.8,24.2,13.6,8.8,4.4,0.2,0.0,0.0,0.0],"solid":74.8,"quality_rank":4,"pass_rank":7},{"id":"gpt-5.3-codex","model":"GPT-5.3-Codex","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":242,"tasks":47,"pass_rate":45.9,"quality":55.9,"ci95":1.4,"draw_sd":1.7,"draws":5,"ideal":7.2,"lucky":16.4,"fallback_runs":0,"waste":{"regression_loops":0.9,"blind_retries":0.4,"redundant_steps":0.0,"unnecessary_exploration":0.0,"cyclic_patterns":0.2},"counts":{"passing":111,"failing":131,"ideal":8,"lucky":18,"partial_fail":48,"solid":85,"off_track":83},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.4,5.2,7.6,15.0,21.4,19.8,22.8,10.8,4.0,3.2,0.6,0.2,0.0,0.0],"solid":76.4,"quality_rank":5,"pass_rank":6},{"id":"opus-4.6","model":"Claude Opus 4.6","org":"Anthropic","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":242,"tasks":47,"pass_rate":77.3,"quality":55.2,"ci95":1.1,"draw_sd":1.2,"draws":5,"ideal":8.3,"lucky":17.4,"fallback_runs":0,"waste":{"regression_loops":0.5,"blind_retries":0.2,"redundant_steps":0.1,"unnecessary_exploration":0.0,"cyclic_patterns":0.3},"counts":{"passing":187,"failing":55,"ideal":16,"lucky":33,"partial_fail":36,"solid":138,"off_track":19},"hist":[0.0,0.0,0.0,0.0,0.0,0.2,0.6,8.2,18.4,28.4,32.2,42.0,27.2,14.2,10.0,4.4,1.2,0.0,0.0,0.0],"solid":74.3,"quality_rank":6,"pass_rank":3},{"id":"gpt-5.2-codex","model":"GPT-5.2-Codex","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":240,"tasks":47,"pass_rate":64.6,"quality":54.4,"ci95":1.0,"draw_sd":1.2,"draws":5,"ideal":2.3,"lucky":16.9,"fallback_runs":0,"waste":{"regression_loops":1.3,"blind_retries":1.9,"redundant_steps":1.8,"unnecessary_exploration":0.0,"cyclic_patterns":2.1},"counts":{"passing":155,"failing":85,"ideal":4,"lucky":26,"partial_fail":39,"solid":125,"off_track":46},"hist":[0.0,0.0,0.0,0.0,0.0,0.6,1.2,4.8,11.0,26.0,33.0,33.0,29.0,12.8,2.2,0.8,0.4,0.2,0.0,0.0],"solid":80.8,"quality_rank":7,"pass_rank":4},{"id":"gpt-4.1","model":"GPT-4.1","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":187,"tasks":46,"pass_rate":59.9,"quality":52.8,"ci95":1.2,"draw_sd":1.4,"draws":5,"ideal":2.0,"lucky":20.7,"fallback_runs":0,"waste":{"regression_loops":3.7,"blind_retries":11.3,"redundant_steps":6.2,"unnecessary_exploration":0.4,"cyclic_patterns":0.9},"counts":{"passing":112,"failing":75,"ideal":2,"lucky":23,"partial_fail":22,"solid":87,"off_track":53},"hist":[0.0,0.0,0.0,0.0,0.6,0.6,1.4,2.2,10.0,22.8,29.4,22.4,15.4,5.0,1.8,0.4,0.0,0.0,0.0,0.0],"solid":77.3,"quality_rank":8,"pass_rank":5}]}</script>
+<script id="leaderboard-data" type="application/json">{"benchmark":"AgentLens-Bench (47 SWE-bench Verified tasks)","nav":[{"id":"v1.1","label":"Version 1.1","current":true,"url":"leaderboard.html"},{"id":"v1","label":"Version 1","current":false,"url":"leaderboard-v1.html"}],"protocol":{"version":"v1","k":5,"seeds":[42,1,2,3,4],"references_url":"https://github.com/agentlens-framework/agentlens/blob/main/leaderboard/references/v1.json"},"repo_url":"https://github.com/agentlens-framework/agentlens","hist_bin":5,"reference":{"version":"v1","tasks":47,"per_task":[{"task":"astropy__astropy-13236","runs":3,"per_graph":3,"states":134,"models":[["Claude Opus 4.5",2],["Claude Sonnet 4.5",1]]},{"task":"django__django-10880","runs":22,"per_graph":5,"states":116.5,"models":[["Claude Opus 4.6",5],["Gemini 2.5 Pro",4],["Claude Sonnet 4.5",4],["Claude Opus 4.5",3],["GPT-5.2-Codex",2],["GPT-5.3-Codex",2],["GPT-4.1",1],["GPT-4o",1]]},{"task":"django__django-10914","runs":21,"per_graph":5,"states":109.0,"models":[["GPT-5.2-Codex",4],["GPT-5.3-Codex",4],["Claude Opus 4.5",4],["Claude Sonnet 4.5",3],["Gemini 2.5 Pro",2],["GPT-4.1",2],["Claude Opus 4.6",2]]},{"task":"django__django-10973","runs":20,"per_graph":5,"states":118.5,"models":[["GPT-4.1",5],["Claude Opus 4.5",4],["GPT-4o",3],["Claude Sonnet 4.5",3],["GPT-5.2-Codex",2],["Claude Opus 4.6",2],["GPT-5.3-Codex",1]]},{"task":"django__django-11066","runs":26,"per_graph":5,"states":96.0,"models":[["Gemini 2.5 Pro",4],["GPT-4.1",4],["GPT-4o",4],["Claude Opus 4.6",4],["GPT-5.2-Codex",3],["GPT-5.3-Codex",3],["Claude Opus 4.5",2],["Claude Sonnet 4.5",2]]},{"task":"matplotlib__matplotlib-13989","runs":22,"per_graph":5,"states":95.5,"models":[["GPT-4.1",5],["Claude Sonnet 4.5",5],["GPT-5.2-Codex",3],["GPT-5.3-Codex",3],["Claude Opus 4.6",3],["Claude Opus 4.5",2],["Gemini 2.5 Pro",1]]},{"task":"matplotlib__matplotlib-14623","runs":16,"per_graph":5,"states":159.0,"models":[["Claude Opus 4.6",6],["Claude Sonnet 4.5",5],["Claude Opus 4.5",3],["GPT-5.2-Codex",2]]},{"task":"matplotlib__matplotlib-20826","runs":7,"per_graph":5,"states":209.5,"models":[["Claude Opus 4.5",4],["Claude Sonnet 4.5",2],["GPT-4.1",1]]},{"task":"matplotlib__matplotlib-20859","runs":23,"per_graph":5,"states":114.0,"models":[["Gemini 2.5 Pro",5],["GPT-5.2-Codex",3],["Claude Opus 4.5",3],["Claude Opus 4.6",3],["Claude Sonnet 4.5",3],["GPT-4.1",2],["GPT-4o",2],["GPT-5.3-Codex",2]]},{"task":"matplotlib__matplotlib-22719","runs":26,"per_graph":5,"states":71.0,"models":[["Claude Opus 4.6",5],["Gemini 2.5 Pro",4],["GPT-5.2-Codex",4],["GPT-4o",3],["GPT-5.3-Codex",3],["Claude Sonnet 4.5",3],["GPT-4.1",2],["Claude Opus 4.5",2]]},{"task":"mwaskom__seaborn-3069","runs":3,"per_graph":3,"states":160,"models":[["Claude Sonnet 4.5",2],["Claude Opus 4.5",1]]},{"task":"pallets__flask-5014","runs":21,"per_graph":5,"states":90.0,"models":[["Claude Opus 4.5",4],["GPT-4.1",3],["GPT-4o",3],["GPT-5.2-Codex",3],["Claude Opus 4.6",3],["GPT-5.3-Codex",2],["Claude Sonnet 4.5",2],["Gemini 2.5 Pro",1]]},{"task":"psf__requests-1142","runs":23,"per_graph":5,"states":112.0,"models":[["Claude Opus 4.6",5],["Claude Sonnet 4.5",5],["Gemini 2.5 Pro",4],["Claude Opus 4.5",4],["GPT-5.2-Codex",2],["GPT-5.3-Codex",2],["GPT-4.1",1]]},{"task":"psf__requests-1724","runs":24,"per_graph":5,"states":92.0,"models":[["GPT-5.2-Codex",4],["Claude Opus 4.5",4],["GPT-4.1",3],["GPT-5.3-Codex",3],["Claude Opus 4.6",3],["Claude Sonnet 4.5",3],["Gemini 2.5 Pro",2],["GPT-4o",2]]},{"task":"psf__requests-1766","runs":27,"per_graph":5,"states":45.0,"models":[["GPT-4o",5],["Claude Opus 4.6",5],["Gemini 2.5 Pro",4],["Claude Opus 4.5",4],["Claude Sonnet 4.5",4],["GPT-4.1",2],["GPT-5.3-Codex",2],["GPT-5.2-Codex",1]]},{"task":"psf__requests-1921","runs":23,"per_graph":5,"states":88.0,"models":[["Claude Opus 4.6",5],["Gemini 2.5 Pro",4],["GPT-5.2-Codex",4],["GPT-5.3-Codex",4],["Claude Opus 4.5",3],["Claude Sonnet 4.5",2],["GPT-4.1",1]]},{"task":"psf__requests-2317","runs":24,"per_graph":5,"states":92.0,"models":[["Claude Opus 4.6",5],["Claude Opus 4.5",4],["GPT-4.1",3],["GPT-4o",3],["GPT-5.2-Codex",3],["GPT-5.3-Codex",3],["Claude Sonnet 4.5",3]]},{"task":"psf__requests-2931","runs":8,"per_graph":5,"states":127.5,"models":[["Claude Sonnet 4.5",5],["Claude Opus 4.5",3]]},{"task":"psf__requests-5414","runs":13,"per_graph":5,"states":119.0,"models":[["Claude Opus 4.5",6],["GPT-4.1",3],["GPT-5.3-Codex",2],["Gemini 2.5 Pro",1],["GPT-5.2-Codex",1]]},{"task":"pydata__xarray-2905","runs":22,"per_graph":5,"states":83.0,"models":[["Claude Opus 4.5",5],["Claude Opus 4.6",5],["Claude Sonnet 4.5",5],["GPT-5.2-Codex",4],["GPT-4.1",1],["GPT-4o",1],["GPT-5.3-Codex",1]]},{"task":"pydata__xarray-3151","runs":22,"per_graph":5,"states":59.0,"models":[["Claude Opus 4.5",6],["GPT-5.2-Codex",4],["Claude Opus 4.6",4],["Claude Sonnet 4.5",4],["GPT-4.1",2],["GPT-4o",1],["GPT-5.3-Codex",1]]},{"task":"pydata__xarray-3305","runs":18,"per_graph":5,"states":113.0,"models":[["GPT-5.2-Codex",4],["GPT-4.1",3],["Claude Sonnet 4.5",3],["GPT-4o",2],["GPT-5.3-Codex",2],["Claude Opus 4.6",2],["Gemini 2.5 Pro",1],["Claude Opus 4.5",1]]},{"task":"pydata__xarray-3677","runs":21,"per_graph":5,"states":63.5,"models":[["Claude Opus 4.6",4],["Claude Sonnet 4.5",4],["GPT-4.1",3],["GPT-5.3-Codex",3],["Gemini 2.5 Pro",2],["GPT-5.2-Codex",2],["Claude Opus 4.5",2],["GPT-4o",1]]},{"task":"pydata__xarray-3993","runs":13,"per_graph":5,"states":130.0,"models":[["Claude Opus 4.5",4],["Claude Opus 4.6",3],["Claude Sonnet 4.5",3],["GPT-5.2-Codex",2],["Gemini 2.5 Pro",1]]},{"task":"pydata__xarray-4075","runs":25,"per_graph":5,"states":61.0,"models":[["GPT-4.1",5],["Gemini 2.5 Pro",4],["Claude Opus 4.5",4],["Claude Sonnet 4.5",4],["Claude Opus 4.6",3],["GPT-4o",2],["GPT-5.2-Codex",2],["GPT-5.3-Codex",1]]},{"task":"pylint-dev__pylint-4970","runs":5,"per_graph":5,"states":165.0,"models":[["Claude Opus 4.5",2],["Claude Sonnet 4.5",2],["Claude Opus 4.6",1]]},{"task":"pylint-dev__pylint-6386","runs":8,"per_graph":5,"states":163.0,"models":[["GPT-5.2-Codex",2],["Claude Opus 4.5",2],["Claude Opus 4.6",2],["GPT-4o",1],["Claude Sonnet 4.5",1]]},{"task":"pylint-dev__pylint-6903","runs":23,"per_graph":5,"states":72.0,"models":[["Claude Opus 4.6",4],["Claude Sonnet 4.5",4],["Gemini 2.5 Pro",3],["GPT-4.1",3],["Claude Opus 4.5",3],["GPT-4o",2],["GPT-5.2-Codex",2],["GPT-5.3-Codex",2]]},{"task":"scikit-learn__scikit-learn-10297","runs":21,"per_graph":5,"states":81.0,"models":[["Claude Opus 4.5",4],["Claude Sonnet 4.5",4],["Gemini 2.5 Pro",3],["GPT-5.2-Codex",3],["GPT-4.1",2],["GPT-5.3-Codex",2],["Claude Opus 4.6",2],["GPT-4o",1]]},{"task":"scikit-learn__scikit-learn-10844","runs":25,"per_graph":5,"states":81.0,"models":[["Claude Opus 4.6",5],["GPT-4.1",4],["Gemini 2.5 Pro",3],["GPT-5.3-Codex",3],["Claude Opus 4.5",3],["Claude Sonnet 4.5",3],["GPT-4o",2],["GPT-5.2-Codex",2]]},{"task":"scikit-learn__scikit-learn-10908","runs":19,"per_graph":5,"states":86,"models":[["Claude Opus 4.5",6],["Claude Sonnet 4.5",4],["GPT-5.2-Codex",3],["Gemini 2.5 Pro",2],["GPT-5.3-Codex",2],["Claude Opus 4.6",2]]},{"task":"scikit-learn__scikit-learn-11310","runs":23,"per_graph":5,"states":65,"models":[["GPT-5.2-Codex",4],["GPT-5.3-Codex",4],["Claude Opus 4.5",4],["Gemini 2.5 Pro",3],["Claude Opus 4.6",3],["Claude Sonnet 4.5",3],["GPT-4o",2]]},{"task":"scikit-learn__scikit-learn-11578","runs":21,"per_graph":5,"states":76.0,"models":[["GPT-5.3-Codex",4],["Claude Sonnet 4.5",4],["Gemini 2.5 Pro",3],["Claude Opus 4.5",3],["Claude Opus 4.6",3],["GPT-5.2-Codex",2],["GPT-4.1",1],["GPT-4o",1]]},{"task":"scikit-learn__scikit-learn-12585","runs":25,"per_graph":5,"states":70.0,"models":[["GPT-5.2-Codex",4],["Gemini 2.5 Pro",3],["GPT-4.1",3],["GPT-4o",3],["GPT-5.3-Codex",3],["Claude Opus 4.5",3],["Claude Opus 4.6",3],["Claude Sonnet 4.5",3]]},{"task":"scikit-learn__scikit-learn-12682","runs":18,"per_graph":5,"states":135.0,"models":[["GPT-5.2-Codex",6],["Claude Opus 4.5",4],["Claude Sonnet 4.5",4],["Claude Opus 4.6",3],["GPT-5.3-Codex",1]]},{"task":"sphinx-doc__sphinx-10323","runs":20,"per_graph":5,"states":107.0,"models":[["Claude Opus 4.6",6],["Claude Opus 4.5",4],["Claude Sonnet 4.5",4],["GPT-5.2-Codex",3],["Gemini 2.5 Pro",2],["GPT-5.3-Codex",1]]},{"task":"sphinx-doc__sphinx-10449","runs":17,"per_graph":5,"states":131.0,"models":[["GPT-5.2-Codex",6],["Claude Sonnet 4.5",5],["Claude Opus 4.6",3],["Claude Opus 4.5",2],["GPT-4.1",1]]},{"task":"sphinx-doc__sphinx-10466","runs":17,"per_graph":5,"states":85.0,"models":[["Gemini 2.5 Pro",5],["GPT-4.1",2],["GPT-5.2-Codex",2],["GPT-5.3-Codex",2],["Claude Opus 4.5",2],["Claude Opus 4.6",2],["Claude Sonnet 4.5",2]]},{"task":"sphinx-doc__sphinx-10673","runs":12,"per_graph":5,"states":111.0,"models":[["Claude Opus 4.6",6],["Claude Sonnet 4.5",4],["GPT-5.2-Codex",1],["Claude Opus 4.5",1]]},{"task":"sphinx-doc__sphinx-11445","runs":9,"per_graph":5,"states":74.0,"models":[["Claude Opus 4.6",5],["Claude Sonnet 4.5",2],["GPT-5.2-Codex",1],["Claude Opus 4.5",1]]},{"task":"sympy__sympy-11618","runs":22,"per_graph":5,"states":85.5,"models":[["Claude Opus 4.6",5],["Claude Opus 4.5",4],["Claude Sonnet 4.5",4],["GPT-5.2-Codex",3],["Gemini 2.5 Pro",2],["GPT-4o",2],["GPT-4.1",1],["GPT-5.3-Codex",1]]},{"task":"sympy__sympy-12096","runs":27,"per_graph":5,"states":107.0,"models":[["GPT-5.3-Codex",4],["Claude Opus 4.5",4],["Claude Opus 4.6",4],["Claude Sonnet 4.5",4],["Gemini 2.5 Pro",3],["GPT-4.1",3],["GPT-5.2-Codex",3],["GPT-4o",2]]},{"task":"sympy__sympy-12419","runs":16,"per_graph":5,"states":149.0,"models":[["Claude Opus 4.5",4],["Claude Opus 4.6",4],["GPT-5.2-Codex",3],["Claude Sonnet 4.5",3],["GPT-5.3-Codex",2]]},{"task":"sympy__sympy-12481","runs":24,"per_graph":5,"states":92.5,"models":[["Claude Opus 4.5",5],["GPT-4o",4],["Claude Opus 4.6",4],["GPT-5.2-Codex",3],["GPT-5.3-Codex",3],["GPT-4.1",2],["Claude Sonnet 4.5",2],["Gemini 2.5 Pro",1]]},{"task":"sympy__sympy-12489","runs":6,"per_graph":5,"states":175.0,"models":[["Claude Opus 4.5",3],["Claude Sonnet 4.5",2],["GPT-5.2-Codex",1]]},{"task":"sympy__sympy-13031","runs":9,"per_graph":5,"states":197.0,"models":[["GPT-4.1",3],["GPT-5.2-Codex",3],["GPT-4o",2],["Claude Opus 4.5",1]]},{"task":"sympy__sympy-13372","runs":25,"per_graph":5,"states":51.5,"models":[["GPT-5.2-Codex",5],["Claude Opus 4.6",5],["Gemini 2.5 Pro",4],["GPT-4.1",3],["Claude Opus 4.5",3],["GPT-5.3-Codex",2],["Claude Sonnet 4.5",2],["GPT-4o",1]]}],"references_url":"https://github.com/agentlens-framework/agentlens/blob/main/leaderboard/references/v1.json","tasks_url":"https://github.com/agentlens-framework/agentlens/blob/main/agentlens-bench/annotations/tasks.csv","donor_runs":865,"k":5,"pool":[{"name":"Claude Opus 4.5","org":"Anthropic","agent":"OpenHands","runs":152},{"name":"Claude Opus 4.6","org":"Anthropic","agent":"OpenHands","runs":149},{"name":"Claude Sonnet 4.5","org":"Anthropic","agent":"OpenHands","runs":146},{"name":"GPT-5.2-Codex","org":"OpenAI","agent":"OpenHands","runs":121},{"name":"Gemini 2.5 Pro","org":"Google","agent":"OpenHands","runs":81},{"name":"GPT-4.1","org":"OpenAI","agent":"OpenHands","runs":80},{"name":"GPT-5.3-Codex","org":"OpenAI","agent":"OpenHands","runs":80},{"name":"GPT-4o","org":"OpenAI","agent":"OpenHands","runs":56}]},"view":{"id":"v1.1","label":"Version 1.1","current":true,"current_url":"leaderboard.html"},"thresholds":{"ideal_min":78,"lucky_max":58,"partial_fail_min":57},"method":"A run's quality compares it with the task's known-good runs, without the outcome: 75% from how closely it follows the steps that at least two of the (up to five) reference runs take, and 25% from how much of the closest known-good fix it contains (the functions one reference run changed). The outcome is the pass rate.","score_label":"Quality","quality_note":"Average quality (0–100) of the model's passing runs, with every task counting equally, and a 95% confidence interval. It compares each run with the task's known-good runs: 75% from how closely it follows the steps they share, and 25% from whether it changed the code one of them changed. The outcome is not included.","default_sort":"clean_pass","lede":"Coding agents on 47 tasks from <strong>SWE-bench Verified<\/strong>, ranked by how often they solve them through a sound process, not by pass rate alone.","unlucky_fail":true,"entries":[{"id":"opus-4.5","model":"Claude Opus 4.5","org":"Anthropic","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":223,"tasks":47,"tasks_not_run":[],"task_weighted":true,"pass_rate":86.6,"quality":71.7,"ci95":0.8,"draw_sd":0.5,"draws":5,"ideal":16.2,"lucky":5.1,"clean_pass":82.2,"clean_ci95":3.8,"unlucky_fail":4.6,"unlucky_tasks":[["astropy__astropy-13236",1]],"fallback_runs":4,"waste":{"regression_loops":4.5,"blind_retries":1.1,"redundant_steps":2.0,"unnecessary_exploration":0.1,"cyclic_patterns":2.0},"counts":{"passing":196,"failing":27,"ideal":31,"lucky":10,"partial_fail":16,"unlucky_fail":1,"solid":155,"off_track":10},"shares":{"ideal":16.2,"lucky":5.1,"solid":78.7,"partial_fail":62.8,"unlucky_fail":4.6,"off_track":32.6},"hist":[0.0,0.0,0.0,0.0,0.0,0.2,0.4,0.6,1.0,1.6,3.6,5.6,13.2,33.2,63.6,62.8,9.6,0.6,0.0,0.0],"parts":{"reference":63.0,"location":97.3,"no_edit":0},"solid":78.7,"quality_rank":1,"pass_rank":1,"clean_pass_rank":1,"rank":1},{"id":"sonnet-4.5","model":"Claude Sonnet 4.5","org":"Anthropic","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":227,"tasks":47,"tasks_not_run":[],"task_weighted":true,"pass_rate":84.8,"quality":70.9,"ci95":0.5,"draw_sd":0.4,"draws":5,"ideal":2.6,"lucky":4.1,"clean_pass":81.3,"clean_ci95":3.8,"unlucky_fail":2.8,"unlucky_tasks":[["mwaskom__seaborn-3069",1]],"fallback_runs":3,"waste":{"regression_loops":24.1,"blind_retries":3.9,"redundant_steps":3.0,"unnecessary_exploration":0.3,"cyclic_patterns":2.8},"counts":{"passing":197,"failing":30,"ideal":5,"lucky":8,"partial_fail":23,"unlucky_fail":1,"solid":184,"off_track":6},"shares":{"ideal":2.6,"lucky":4.1,"solid":93.3,"partial_fail":79.0,"unlucky_fail":2.8,"off_track":18.2},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,3.6,6.4,12.8,44.4,90.4,37.8,1.0,0.0,0.0,0.0],"parts":{"reference":61.7,"location":98.2,"no_edit":0},"solid":93.3,"quality_rank":3,"pass_rank":2,"clean_pass_rank":2,"rank":2},{"id":"opus-4.6","model":"Claude Opus 4.6","org":"Anthropic","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":242,"tasks":47,"tasks_not_run":[],"task_weighted":true,"pass_rate":77.4,"quality":67.2,"ci95":1.1,"draw_sd":0.9,"draws":5,"ideal":14.6,"lucky":14.2,"clean_pass":66.4,"clean_ci95":3.0,"unlucky_fail":4.9,"unlucky_tasks":[["scikit-learn__scikit-learn-10908",3]],"fallback_runs":0,"waste":{"regression_loops":0.5,"blind_retries":0.2,"redundant_steps":0.1,"unnecessary_exploration":0.0,"cyclic_patterns":0.3},"counts":{"passing":187,"failing":55,"ideal":27,"lucky":29,"partial_fail":32,"unlucky_fail":3,"solid":131,"off_track":20},"shares":{"ideal":14.6,"lucky":14.2,"solid":71.2,"partial_fail":55.9,"unlucky_fail":4.9,"off_track":39.2},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.4,1.0,2.4,10.8,29.8,42.8,30.4,30.4,21.2,11.6,5.8,0.4,0.0],"parts":{"reference":56.7,"location":97.9,"no_edit":0},"solid":71.2,"quality_rank":6,"pass_rank":3,"clean_pass_rank":3,"rank":3},{"id":"gpt-5.2-codex","model":"GPT-5.2-Codex","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":240,"tasks":47,"tasks_not_run":[],"task_weighted":true,"pass_rate":64.9,"quality":65.8,"ci95":1.1,"draw_sd":0.9,"draws":5,"ideal":6.8,"lucky":15.5,"clean_pass":54.9,"clean_ci95":4.8,"unlucky_fail":1.8,"unlucky_tasks":[["sphinx-doc__sphinx-11445",1]],"fallback_runs":0,"waste":{"regression_loops":1.3,"blind_retries":1.9,"redundant_steps":1.8,"unnecessary_exploration":0.0,"cyclic_patterns":2.1},"counts":{"passing":155,"failing":85,"ideal":11,"lucky":24,"partial_fail":37,"unlucky_fail":1,"solid":120,"off_track":47},"shares":{"ideal":6.8,"lucky":15.5,"solid":77.7,"partial_fail":43.9,"unlucky_fail":1.8,"off_track":54.2},"hist":[0.0,0.0,0.0,0.0,0.2,0.0,0.0,1.4,2.2,2.2,9.6,19.2,32.8,36.4,29.0,14.8,6.8,0.4,0.0,0.0],"parts":{"reference":56.7,"location":93.7,"no_edit":0},"solid":77.7,"quality_rank":7,"pass_rank":4,"clean_pass_rank":4,"rank":4},{"id":"gpt-4.1","model":"GPT-4.1","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":187,"tasks":46,"tasks_not_run":["scikit-learn__scikit-learn-11310"],"task_weighted":true,"pass_rate":56.5,"quality":63.0,"ci95":1.4,"draw_sd":0.8,"draws":5,"ideal":0.4,"lucky":20.8,"clean_pass":44.7,"clean_ci95":5.1,"unlucky_fail":0.0,"unlucky_tasks":[],"fallback_runs":0,"waste":{"regression_loops":3.7,"blind_retries":11.3,"redundant_steps":6.2,"unnecessary_exploration":0.4,"cyclic_patterns":0.9},"counts":{"passing":112,"failing":75,"ideal":1,"lucky":23,"partial_fail":27,"unlucky_fail":0,"solid":88,"off_track":48},"shares":{"ideal":0.4,"lucky":20.8,"solid":78.8,"partial_fail":34.2,"unlucky_fail":0.0,"off_track":65.8},"hist":[0.2,0.2,0.0,0.2,0.4,0.2,0.6,0.6,0.4,3.0,8.2,17.8,24.0,32.2,21.4,2.4,0.2,0.0,0.0,0.0],"parts":{"reference":52.2,"location":97.1,"no_edit":1},"solid":78.8,"quality_rank":8,"pass_rank":5,"clean_pass_rank":5,"rank":5},{"id":"gpt-5.3-codex","model":"GPT-5.3-Codex","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":242,"tasks":47,"tasks_not_run":[],"task_weighted":true,"pass_rate":49.6,"quality":68.2,"ci95":1.7,"draw_sd":1.2,"draws":5,"ideal":19.0,"lucky":14.5,"clean_pass":42.4,"clean_ci95":4.3,"unlucky_fail":2.0,"unlucky_tasks":[],"fallback_runs":0,"waste":{"regression_loops":0.9,"blind_retries":0.4,"redundant_steps":0.0,"unnecessary_exploration":0.0,"cyclic_patterns":0.2},"counts":{"passing":111,"failing":131,"ideal":21,"lucky":17,"partial_fail":42,"unlucky_fail":3,"solid":73,"off_track":86},"shares":{"ideal":19.0,"lucky":14.5,"solid":66.5,"partial_fail":32.6,"unlucky_fail":2.0,"off_track":65.4},"hist":[0.0,0.0,0.0,0.2,0.2,0.2,1.4,0.6,0.8,2.0,6.4,8.6,16.4,25.4,18.8,13.4,11.8,4.2,0.6,0.0],"parts":{"reference":59.2,"location":97.4,"no_edit":4},"solid":66.5,"quality_rank":5,"pass_rank":6,"clean_pass_rank":6,"rank":6},{"id":"gemini-2.5-pro","model":"Gemini 2.5 Pro","org":"Google","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":245,"tasks":47,"tasks_not_run":[],"task_weighted":true,"pass_rate":42.6,"quality":69.2,"ci95":1.4,"draw_sd":0.7,"draws":5,"ideal":17.4,"lucky":9.7,"clean_pass":38.4,"clean_ci95":4.2,"unlucky_fail":1.4,"unlucky_tasks":[["psf__requests-2317",1]],"fallback_runs":0,"waste":{"regression_loops":1.9,"blind_retries":1.5,"redundant_steps":0.5,"unnecessary_exploration":0.1,"cyclic_patterns":1.6},"counts":{"passing":105,"failing":140,"ideal":19,"lucky":10,"partial_fail":83,"unlucky_fail":2,"solid":76,"off_track":55},"shares":{"ideal":17.4,"lucky":9.7,"solid":72.8,"partial_fail":59.2,"unlucky_fail":1.4,"off_track":39.4},"hist":[0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.2,1.8,4.2,9.8,16.4,20.0,21.4,20.4,8.0,2.4,0.2,0.0],"parts":{"reference":59.8,"location":98.8,"no_edit":1},"solid":72.9,"quality_rank":4,"pass_rank":7,"clean_pass_rank":7,"rank":7},{"id":"gpt-4o","model":"GPT-4o","org":"OpenAI","agent":"OpenHands","source":"baseline","date":"","trajectories_url":"","trajectories":209,"tasks":46,"tasks_not_run":["scikit-learn__scikit-learn-10908"],"task_weighted":true,"pass_rate":36.7,"quality":71.4,"ci95":1.8,"draw_sd":0.7,"draws":5,"ideal":29.9,"lucky":10.9,"clean_pass":32.7,"clean_ci95":4.8,"unlucky_fail":6.6,"unlucky_tasks":[["pydata__xarray-3151",2],["psf__requests-1921",1],["pydata__xarray-3993",1],["scikit-learn__scikit-learn-12682",1]],"fallback_runs":0,"waste":{"regression_loops":2.4,"blind_retries":1.9,"redundant_steps":1.5,"unnecessary_exploration":0.0,"cyclic_patterns":1.9},"counts":{"passing":73,"failing":136,"ideal":21,"lucky":5,"partial_fail":83,"unlucky_fail":10,"solid":47,"off_track":43},"shares":{"ideal":29.9,"lucky":10.9,"solid":59.2,"partial_fail":58.3,"unlucky_fail":6.6,"off_track":35.1},"hist":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.6,0.6,1.6,3.4,6.6,9.0,17.4,20.2,9.8,2.4,0.4,0.0],"parts":{"reference":65.1,"location":94.9,"no_edit":0},"solid":59.2,"quality_rank":2,"pass_rank":8,"clean_pass_rank":8,"rank":8}],"changes_since":[]}</script>
 <script>
 (function () {
   var data = JSON.parse(document.getElementById("leaderboard-data").textContent);
-  var T = data.thresholds, BIN = data.hist_bin;
+  var BIN = data.hist_bin, T = data.thresholds, view = data.view;
   var tbody = document.querySelector("#board tbody");
-  var state = { key: "quality", dir: -1, open: {} };
+  var state = { key: data.default_sort || "quality", dir: -1, open: {} };
+  document.querySelector("main").classList.add(data.unlucky_fail ? "layout-v11" : "layout-v1");
   document.getElementById("refs-link").href = data.protocol.references_url;
   document.getElementById("guide-link").href = data.repo_url + "/blob/main/leaderboard/README.md";
+  var ref = data.reference;
+  document.getElementById("ref-tasks").innerHTML = ref.tasks + ' tasks from <strong>SWE-bench Verified</strong> (<a href="' + esc(ref.tasks_url) + '">task list</a>).';
+  document.getElementById("ref-pool").textContent = "Each run is compared with reference PTAs built from passing runs of the same task by the " +
+    ref.pool.length + " models below (" + ref.donor_runs + " runs in total, all with the OpenHands harness). Each PTA is built from up to " + ref.k + " of these runs (fewer on the few tasks with fewer passing runs).";
+  var others = ref.pool.length - 1;
+  document.getElementById("ref-yours").innerHTML = "<ul class=\"plain\">" + [
+    "You only send your own agent's runs. They are never added to any reference, and you don't need to send any extra runs.",
+    "Each model on the table is compared with runs from the other " + others + " models, not its own, because its own runs would make it look better than it is. (On two tasks that only one other model solved, 7 runs of Opus 4.5 and Sonnet 4.5 have to use a fallback reference that includes their own model's runs.)",
+    "Your runs are compared with each model's set of reference runs in turn (" + ref.pool.length + " sets per task, or " + others +
+      " on a few tasks), and the scores are averaged. So your agent is scored against the same references as the models already on the table.",
+    "This is repeated for five fixed random picks of reference runs, the same for everyone.",
+  ].map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>";
+  var maxRuns = Math.max.apply(null, ref.pool.map(function (m) { return m.runs; }));
+  document.querySelector("#pool tbody").innerHTML = ref.pool.map(function (m) {
+    return "<tr><td>" + esc(m.name) + "</td><td>" + esc(m.org) + '</td><td class="share"><span class="sharebar"><i style="width:' +
+      (m.runs / maxRuns * 100).toFixed(1) + '%"></i><span>' + m.runs + "</span></span></td></tr>";
+  }).join("");
+  if (ref.per_task && ref.per_task.length) {
+    document.getElementById("task-refs-note").innerHTML = "The passing runs that make up each task's reference PTAs, grouped by model. Graph size is the typical number of states in a task's merged reference PTA, before the steps fewer than two runs share are dropped. The exact runs in each PTA are listed in <a href=\"" +
+      esc(ref.references_url) + "\">" + esc(ref.version) + ".json</a>.";
+    document.querySelector("#task-table tbody").innerHTML = ref.per_task.map(function (t) {
+      return "<tr><td><code>" + esc(t.task) + '</code></td><td class="models">' + t.runs + " runs: " +
+        t.models.map(function (m) { return esc(m[0]) + " (" + m[1] + ")"; }).join(", ") +
+        '</td><td class="num">' + t.states + " states</td></tr>";
+    }).join("");
+  } else {
+    document.getElementById("task-refs").hidden = true;
+  }
   document.getElementById("protocol-note").textContent = "k = " + data.protocol.k + " · draws seeded " + data.protocol.seeds.join(", ") + ".";
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function f1(x) { return x.toFixed(1); }
+
+  // Hover text for every label in the table, in plain words; cutoffs come from this version
+  var V11 = !!data.unlucky_fail;
+  var TIP = {
+    rank: "Position on the leaderboard, by " + (data.default_sort === "clean_pass" ? "clean pass rate" : "quality") + ".",
+    clean_pass: "Share of runs that pass the tests and are not Lucky: how often the model solves a task in a sound way. The table is ranked by it. The ± shows how much it could move if the model ran the same tasks again.",
+    pass_rate: "Share of runs that pass the task's tests.",
+    quality: "Average quality score (0 to 100) of the model's passing runs: how closely they match the way known-good runs solve each task. The ± is a 95% interval.",
+    mix: "How the model's passing runs split into Ideal (green), Solid (yellow) and Lucky (red).",
+    lucky: "Share of passing runs that are Lucky: the tests pass, but the way the run got there is weak.",
+    unlucky_fail: "Share of failing runs that are Unlucky fails: the run went about the fix well, but its final change was wrong.",
+    delta: "How many places the model moves when ranked by quality instead of pass rate.",
+    trajectories: "Number of runs behind the row.",
+    ideal: "Passes the tests, with a quality score of " + T.ideal_min + " or more. The run solved the task much like the known-good runs do.",
+    solid: "Passes the tests, with a quality score from " + T.lucky_max + " to " + T.ideal_min + ". A sound way of solving the task.",
+    lucky_tier: "Passes the tests, but with a quality score below " + T.lucky_max + ". The patch works, but the run got there in a weak way, far from how known-good runs solve the task." + (V11 ? " It does not count as a clean pass." : ""),
+    unlucky_tier: "Fails the tests, but with a quality score of " + T.ideal_min + " or more. The run went about the fix well, often in the right function, but its final change was wrong.",
+    partial_fail: "Fails the tests, with a quality score from " + T.partial_fail_min + (V11 ? " to " + T.ideal_min : " up") + ". The run was partly on track.",
+    off_track: "Fails the tests, with a quality score below " + T.partial_fail_min + ". The run was far from how known-good runs solve the task." + (V11 ? " A task the model has no runs on also counts here." : ""),
+    regression_loops: "Steps spent going back to exploring after the run had already started editing the code, before editing again.",
+    blind_retries: "Repeating the same action on the same file three or more times in a row, without changing approach.",
+    redundant_steps: "Reading a file again when nothing has changed since it was last read.",
+    unnecessary_exploration: "Looking at files that no known-good run looked at, after the run had already started on the fix.",
+    cyclic_patterns: "A group of several steps that the run repeats in a loop.",
+    reference: "How closely the run follows the steps that the task's known-good runs share, from 0 to 100. It is 75% of the quality score. Averaged over passing runs.",
+    location: "How much of a known fix the run's code changes cover. 100 means it changed the same functions as one of the known-good runs. It is 25% of the quality score. Averaged over passing runs that edited code.",
+    no_edit: "Passing runs where no change to the code was found. Their quality score is the reference match alone.",
+    hist: "How the quality scores of the model's passing runs are spread. The dark line is their average, and the dashed lines are the tier cutoffs.",
+    tiers: "Each run gets a tier from whether it passed the tests and from its quality score. Hover over a tier to see what it means.",
+    waste: "Average number of steps per passing run spent on each kind of waste. Patterns that the known-good runs also show are not counted.",
+  };
+  function tip(key, label) { return '<span class="tip" tabindex="0" data-tip="' + esc(TIP[key]) + '">' + label + "</span>"; }
 
   function histogram(e) {
     var W = 300, H = 120, L = 26, R = 6, Tp = 6, B = 22, w = W - L - R, h = H - Tp - B;
@@ -299,50 +469,189 @@ django__django-11066,runs/django-11066/run1.json,true</code></pre></div></li>
   function panel(e) {
     var c = e.counts, wmax = e.waste ? Math.max.apply(null, Object.values(e.waste)) || 1 : 1;
     var wl = { regression_loops: "Regression loops", blind_retries: "Blind retries", redundant_steps: "Redundant steps", unnecessary_exploration: "Extra exploration", cyclic_patterns: "Cycles" };
-    var kv = function (cls, label, n, d) { return '<span class="sw ' + cls + '"></span><span>' + label + '</span><span class="num">' + n + ' <span class="pct">' + (d ? f1(100 * n / d) + "%" : "") + "</span></span>"; };
+    var sh = { i: "ideal", s: "solid", l: "lucky", uf: "unlucky_fail", pf: "partial_fail", ot: "off_track" };
+    var tipKey = { i: "ideal", s: "solid", l: "lucky_tier", uf: "unlucky_tier", pf: "partial_fail", ot: "off_track" };
+    var kv = function (cls, label, n, d) {
+      var pct = e.shares ? e.shares[sh[cls]] : d ? 100 * n / d : null;
+      return '<span class="sw ' + cls + '"></span><span>' + tip(tipKey[cls], label) + '</span><span class="num">' + n + ' <span class="pct">' + (pct === null ? "" : f1(pct) + "%") + "</span></span>";
+    };
     var waste = e.waste ? '<div class="waste">' + Object.keys(wl).map(function (k) {
-      return "<span>" + wl[k] + '</span><span class="track"><span class="fill" style="display:block;width:' + (100 * e.waste[k] / wmax) + '%"></span></span><span class="v">' + f1(e.waste[k]) + "</span>";
+      return "<span>" + tip(k, wl[k]) + '</span><span class="track"><span class="fill" style="display:block;width:' + (100 * e.waste[k] / wmax) + '%"></span></span><span class="v">' + f1(e.waste[k]) + "</span>";
     }).join("") + "</div>" : '<p class="waste-na">Waste breakdown is computed for the baseline runs in AgentLens-Bench.</p>';
-    var cmp = e.tasks + " tasks · " + e.trajectories + " runs · spread across draws ±" + f1(e.draw_sd) +
+    var notRun = e.tasks_not_run || [];
+    var cmp = (notRun.length ? e.tasks + " of " + (e.tasks + notRun.length) + " tasks run (" + notRun.map(esc).join(", ") + " counted as failed)" : e.tasks + " tasks") +
+      " · " + e.trajectories + " runs · spread across draws ±" + f1(e.draw_sd) +
       (e.fallback_runs ? " · " + e.fallback_runs + " runs use the fallback reference" : "");
     var src = e.source === "submission"
       ? "Submitted " + esc(e.date) + (e.trajectories_url ? ' · <a href="' + esc(e.trajectories_url) + '">trajectories</a>' : "")
-      : "Solid line: mean quality · dashed: tier thresholds";
+      : "Solid line: mean score · dashed: tier thresholds";
     return '<div class="panel">' +
-      "<div><h4>Quality of passing runs</h4>" + histogram(e) + "</div>" +
-      '<div class="tiers"><h4>Tiers</h4><span class="mix big"><span class="i" style="width:' + e.ideal + '%"></span><span class="s" style="width:' + e.solid + '%"></span><span class="l" style="width:' + e.lucky + '%"></span></span>' +
+      "<div><h4>" + tip("hist", data.score_label + " of passing runs") + "</h4>" + histogram(e) + "</div>" +
+      '<div class="tiers"><h4>' + tip("tiers", "Tiers") + "</h4>" + '<span class="mix big"><span class="i" style="width:' + e.ideal + '%"></span><span class="s" style="width:' + e.solid + '%"></span><span class="l" style="width:' + e.lucky + '%"></span></span>' +
         '<div class="kv">' + kv("i", "Ideal", c.ideal, c.passing) + kv("s", "Solid", c.solid, c.passing) + kv("l", "Lucky", c.lucky, c.passing) +
-        '<span class="sep"></span>' + kv("pf", "Partial-fail", c.partial_fail, c.failing) + kv("ot", "Off-track", c.off_track, c.failing) + "</div></div>" +
-      "<div><h4>Wasted steps per passing run</h4>" + waste + "</div>" +
+        '<span class="sep"></span>' + (data.unlucky_fail ? kv("uf", "Unlucky fail", c.unlucky_fail, c.failing) : "") +
+        kv("pf", "Partial-fail", c.partial_fail, c.failing) + kv("ot", "Off-track", c.off_track, c.failing) + "</div></div>" +
+      "<div><h4>" + tip("waste", "Wasted steps per passing run") + "</h4>" + waste + parts(e) + "</div>" +
       '<div class="panel-foot"><span>' + cmp + "</span><span>" + src + "</span></div>" +
       "</div>";
   }
 
+  function parts(e) {
+    if (!e.parts) return "";
+    var p = e.parts;
+    return '<div class="checks"><h4>Score parts (passing runs)</h4>' +
+      "<span>" + tip("reference", "Reference match") + "</span><span class=\"num\">" + (p.reference === null ? "—" : f1(p.reference)) + "</span>" +
+      "<span>" + tip("location", "Edit location") + "</span><span class=\"num\">" + (p.location === null ? "—" : f1(p.location) + "%") + "</span>" +
+      (p.no_edit ? "<span>" + tip("no_edit", "No edit detected") + "</span><span class=\"num\">" + p.no_edit + " runs</span>" : "") +
+      "</div>";
+  }
+
+  // Columns of the table: v1 keeps its original layout; later versions rank by clean pass rate
+  var mixCell = function (e) {
+    var label = "Ideal " + e.ideal + "%, Solid " + e.solid + "%, Lucky " + e.lucky + "%";
+    return '<td><span class="mix" role="img" aria-label="' + label + '" title="' + label + '"><span class="i" style="width:' + e.ideal +
+      '%"></span><span class="s" style="width:' + e.solid + '%"></span><span class="l" style="width:' + e.lucky + '%"></span></span></td>';
+  };
+  var qualityCell = function (e) { return '<td class="quality">' + f1(e.quality) + '<small><span class="ci">±' + f1(e.ci95) + "</span></small></td>"; };
+  var COLS = {
+    quality: { label: data.score_label || "Quality", key: "quality", cell: qualityCell },
+    mix: { label: "Tier mix", cell: mixCell },
+    pass_rate: { label: "Pass %", key: "pass_rate", cell: function (e) { return "<td>" + f1(e.pass_rate) + "</td>"; } },
+    clean_pass: { label: "Clean pass %", key: "clean_pass", cell: function (e) {
+      return '<td class="quality">' + f1(e.clean_pass) + (e.clean_ci95 !== undefined ? '<small><span class="ci">±' + f1(e.clean_ci95) + "</span></small>" : "") + "</td>"; } },
+    delta: { label: "vs pass rate", key: "delta", cell: function (e) {
+      var cls = e.delta > 0 ? "up" : e.delta < 0 ? "down" : "same";
+      var sign = e.delta > 0 ? "↑" + e.delta : e.delta < 0 ? "↓" + (-e.delta) : "–";
+      return '<td class="delta ' + cls + '">' + sign + "<small>pass-rate #" + e.pass_rank + "</small></td>"; } },
+    lucky: { label: "Lucky %", key: "lucky", cell: function (e) { return "<td>" + f1(e.lucky) + "</td>"; } },
+    unlucky_fail: { label: "Unlucky fail %", key: "unlucky_fail", cell: function (e) {
+      return "<td>" + (e.unlucky_fail === null || e.unlucky_fail === undefined ? "—" : f1(e.unlucky_fail)) + "</td>"; } },
+    trajectories: { label: "Runs", key: "trajectories", cell: function (e) { return "<td>" + e.trajectories + "</td>"; } },
+  };
+  var layout = data.unlucky_fail
+    ? ["clean_pass", "pass_rate", "quality", "mix", "lucky", "unlucky_fail"]
+    : ["quality", "mix", "pass_rate", "delta", "lucky"];
+  // the column the table is ranked by is tinted
+  var PRIMARY = data.default_sort || "quality";
+  function primaryCell(html) {
+    return html.replace(/^<td( class="([^"]*)")?/, function (m, attr, cls) { return '<td class="' + (cls ? cls + " " : "") + 'primary"'; });
+  }
+  document.getElementById("board-head").innerHTML =
+    '<th scope="col" aria-label="Details"></th><th scope="col">' + tip("rank", "#") + '</th><th scope="col" class="left">Model</th>' +
+    layout.map(function (k) {
+      var c = COLS[k];
+      if (!c.key) return '<th scope="col">' + tip(k, c.label) + "</th>";
+      // the button carries the hover text, so it shows on hover and on keyboard focus
+      return '<th scope="col" data-key="' + c.key + '"' + (k === PRIMARY ? ' class="primary"' : "") + (c.key === state.key ? ' aria-sort="descending"' : "") +
+        '><button type="button" class="sort" data-tip="' + esc(TIP[k]) + '"><span class="tip">' + c.label + "</span></button></th>";
+    }).join("");
+
   function row(e) {
     var open = !!state.open[e.id];
-    var cls = e.delta > 0 ? "up" : e.delta < 0 ? "down" : "same";
-    var sign = e.delta > 0 ? "↑" + e.delta : e.delta < 0 ? "↓" + (-e.delta) : "–";
-    var mixLabel = "Ideal " + e.ideal + "%, Solid " + e.solid + "%, Lucky " + e.lucky + "%";
-    var qSub = '<span class="ci">±' + f1(e.ci95) + "</span>";
     return '<tr class="row' + (open ? " open" : "") + '" data-id="' + esc(e.id) + '">' +
       '<td class="chev"><button type="button" class="expand" aria-expanded="' + open + '" aria-label="Details for ' + esc(e.model) + '"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button></td>' +
-      '<td class="rank">' + e.quality_rank + "</td>" +
+      '<td class="rank">' + e.rank + "</td>" +
       '<td class="left"><span class="model-name">' + esc(e.model) + "</span>" + (e.source === "submission" ? '<span class="badge" title="Submitted by its authors and re-scored by us">submitted</span>' : "") +
-        '<span class="model-meta">' + [e.org, e.agent].filter(Boolean).map(esc).join(" · ") + "</span></td>" +
-      '<td class="quality">' + f1(e.quality) + "<small>" + qSub + "</small></td>" +
-      '<td><span class="mix" role="img" aria-label="' + mixLabel + '" title="' + mixLabel + '"><span class="i" style="width:' + e.ideal + '%"></span><span class="s" style="width:' + e.solid + '%"></span><span class="l" style="width:' + e.lucky + '%"></span></span></td>' +
-      "<td>" + f1(e.pass_rate) + "</td>" +
-      '<td class="delta ' + cls + '">' + sign + "<small>pass-rate #" + e.pass_rank + "</small></td>" +
-      "<td>" + f1(e.lucky) + "</td>" +
-      "<td>" + e.trajectories + "</td></tr>" +
-      (open ? '<tr class="detail"><td colspan="9">' + panel(e) + "</td></tr>" : "");
+        '<span class="model-meta">' + [e.org, e.agent].filter(Boolean).map(esc).join(" · ") +
+        (e.tasks_not_run && e.tasks_not_run.length ? ' · <span title="Tasks with no runs count as failed: ' + e.tasks_not_run.map(esc).join(", ") + '">' +
+          e.tasks + " of " + (e.tasks + e.tasks_not_run.length) + " tasks</span>" : "") + "</span></td>" +
+      layout.map(function (k) { return k === PRIMARY ? primaryCell(COLS[k].cell(e)) : COLS[k].cell(e); }).join("") + "</tr>" +
+      (open ? '<tr class="detail"><td colspan="' + (layout.length + 3) + '">' + panel(e) + "</td></tr>" : "");
   }
+
+  // Version-specific text, and the extra parts of an earlier version's page
+  document.getElementById("version-pill").textContent = view.label;
+  document.getElementById("legend-ideal").textContent = "Ideal (score ≥ " + T.ideal_min + ")";
+  document.getElementById("legend-lucky").textContent = "Lucky (score < " + T.lucky_max + ")";
+  document.getElementById("legend-ideal").setAttribute("data-tip", TIP.ideal);
+  document.getElementById("legend-solid").setAttribute("data-tip", TIP.solid);
+  document.getElementById("legend-lucky").setAttribute("data-tip", TIP.lucky_tier);
+
+  // One floating box shows the hover text of any [data-tip] element (hover, keyboard focus or tap),
+  // outside the scrolling table so it is never cut off
+  var tipBox = document.createElement("div");
+  tipBox.className = "tipbox";
+  tipBox.setAttribute("role", "tooltip");
+  document.body.appendChild(tipBox);
+  var tipFor = null;
+  function showTip(el) {
+    tipFor = el;
+    tipBox.textContent = el.getAttribute("data-tip");
+    tipBox.style.display = "block";
+    var r = el.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight;
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), document.documentElement.clientWidth - w - 8);
+    var top = r.top - h - 8 < 4 ? r.bottom + 8 : r.top - h - 8;
+    tipBox.style.left = left + window.scrollX + "px";
+    tipBox.style.top = top + window.scrollY + "px";
+  }
+  function hideTip() { tipFor = null; tipBox.style.display = "none"; }
+  document.addEventListener("mouseover", function (ev) {
+    var el = ev.target.closest && ev.target.closest("[data-tip]");
+    if (el) { if (el !== tipFor) showTip(el); } else if (tipFor) hideTip();
+  });
+  document.addEventListener("focusin", function (ev) { var el = ev.target.closest("[data-tip]"); if (el) showTip(el); });
+  document.addEventListener("focusout", hideTip);
+  document.addEventListener("touchstart", function (ev) {
+    var el = ev.target.closest("[data-tip]");
+    if (el) showTip(el); else hideTip();
+  }, { passive: true });
+  window.addEventListener("scroll", function () { if (tipFor) showTip(tipFor); }, { passive: true });
+  document.getElementById("method").textContent = data.method;
+  if (data.lede) document.getElementById("lede").innerHTML = data.lede;
+  document.getElementById("score-dt").textContent = data.score_label;
+  if (data.quality_note) document.getElementById("score-dd").textContent = data.quality_note;
+  if (!view.current) {
+    document.getElementById("explain-link").hidden = true;
+    document.getElementById("explain-more").hidden = true;
+    var banner = document.getElementById("version-banner");
+    banner.hidden = false;
+    banner.innerHTML = "You are viewing " + esc(view.label) + ", a previous version of the leaderboard. " +
+      '<a href="' + esc(view.current_url) + '">Go to the current leaderboard</a> · <a href="#changes">What changed</a>';
+    ["reference", "submit"].forEach(function (id) { document.getElementById(id).hidden = true; });
+    var changes = document.getElementById("changes");
+    changes.hidden = false;
+    document.getElementById("changes-title").textContent = "What changed since " + view.label;
+    document.getElementById("changes-list").innerHTML = data.changes_since.map(function (c) {
+      return "<h3>" + esc(c.label) + "</h3><ul>" + c.changes.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>";
+    }).join("");
+  }
+
+  // Versions side panel
+  function navItem(n) {
+    var here = n.id === view.id;
+    return '<li><a href="' + esc(n.url) + '"' + (here ? ' aria-current="page"' : "") + ">" + esc(n.label) +
+      (here ? "<small>viewing</small>" : "") + "</a></li>";
+  }
+  document.getElementById("nav-current").innerHTML = data.nav.filter(function (n) { return n.current; }).map(navItem).join("");
+  var prev = data.nav.filter(function (n) { return !n.current; });
+  document.getElementById("nav-previous").innerHTML = prev.map(navItem).join("");
+  document.getElementById("nav-previous-wrap").hidden = !prev.length;
+  var toggle = document.getElementById("nav-toggle"), drawer = document.getElementById("versions-nav"), backdrop = document.getElementById("nav-backdrop");
+  function setNav(open) {
+    drawer.hidden = !open; backdrop.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) { var a = drawer.querySelector("a"); if (a) a.focus(); } else { toggle.focus(); }
+  }
+  toggle.addEventListener("click", function () { setNav(drawer.hidden); });
+  backdrop.addEventListener("click", function () { setNav(false); });
+  document.getElementById("nav-close").addEventListener("click", function () { setNav(false); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !drawer.hidden) setNav(false); });
 
   function render() {
     var rows = data.entries.map(function (e) { e.delta = e.pass_rank - e.quality_rank; return e; });
-    rows.sort(function (a, b) { return (a[state.key] - b[state.key]) * state.dir || a.quality_rank - b.quality_rank; });
+    var val = function (e) { var v = e[state.key]; return v === null || v === undefined ? -1 : v; };
+    rows.sort(function (a, b) { return (val(a) - val(b)) * state.dir || a.rank - b.rank; });
     tbody.innerHTML = rows.map(row).join("");
+    fitPanels();
   }
+
+  // On narrow screens the table is wider than its container: size open panels to the visible width
+  var wrap = document.querySelector(".table-wrap");
+  function fitPanels() {
+    var narrow = window.matchMedia("(max-width: 760px)").matches;
+    tbody.querySelectorAll(".detail .panel").forEach(function (p) { p.style.width = narrow ? wrap.clientWidth + "px" : ""; });
+  }
+  window.addEventListener("resize", fitPanels);
 
   tbody.addEventListener("click", function (ev) {
     if (ev.target.closest("a")) return;
@@ -358,7 +667,7 @@ django__django-11066,runs/django-11066/run1.json,true</code></pre></div></li>
   document.querySelectorAll("#board th[data-key] button").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var th = btn.parentElement, key = th.getAttribute("data-key");
-      state.dir = state.key === key ? -state.dir : (key === "lucky" ? 1 : -1);
+      state.dir = state.key === key ? -state.dir : (key === "lucky" || key === "unlucky_fail" ? 1 : -1);
       state.key = key;
       document.querySelectorAll("#board th[data-key]").forEach(function (h) { h.removeAttribute("aria-sort"); });
       th.setAttribute("aria-sort", state.dir < 0 ? "descending" : "ascending");

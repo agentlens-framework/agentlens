@@ -359,6 +359,114 @@ def _pair_actions_observations(
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# OpenHands V1 (Software Agent SDK) events → V0 trajectory entries
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Current OpenHands (the Software Agent SDK, used by OpenHands/benchmarks)
+# stores each event as a pydantic model tagged with "kind" (ActionEvent,
+# ObservationEvent, MessageEvent, ...), with UUID ids. The generator below
+# reads the V0 trajectory format, so V1 histories are converted first. The
+# V1 tools map one-to-one onto the V0 CodeAct actions: terminal -> run,
+# file_editor view -> read, other file_editor commands -> edit, think,
+# finish, and task_tracker -> task_tracking.
+
+def _is_v1_events(entries: List[Any]) -> bool:
+    return any(isinstance(e, dict) and isinstance(e.get("kind"), str) and "action" not in e
+               and "observation" not in e for e in entries[:20]) or any(
+        isinstance(e, dict) and e.get("kind") in ("ActionEvent", "ObservationEvent") for e in entries)
+
+
+def _v1_text(content: Any) -> str:
+    """Text of a V1 content list ([{"type": "text", "text": ...}, ...])."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type", "text") == "text")
+    return ""
+
+
+def _v1_action(event: Dict[str, Any]) -> Tuple[str, Dict[str, Any], str]:
+    """(V0 action type, V0 args, V0 observation type) for a V1 ActionEvent."""
+    tool = event.get("tool_name") or ""
+    act = dict(event.get("action") or {})
+    if not act:
+        try:
+            act = json.loads((event.get("tool_call") or {}).get("arguments") or "{}")
+        except (TypeError, ValueError):
+            act = {}
+    thought = _v1_text(event.get("thought"))
+    if tool == "terminal":
+        return "run", {"command": act.get("command", ""), "is_input": bool(act.get("is_input")), "thought": thought}, "run"
+    if tool == "file_editor":
+        command = act.get("command", "")
+        if command == "view":
+            args = {"path": act.get("path", ""), "view_range": act.get("view_range"), "impl_source": "oh_aci", "thought": thought}
+            return "read", args, "read"
+        args = {k: act.get(k) for k in ("command", "path", "file_text", "old_str", "new_str", "insert_line")}
+        args.update({"impl_source": "oh_aci", "thought": thought})
+        return "edit", args, "edit"
+    if tool == "think":
+        return "think", {"thought": act.get("thought", "") or thought}, "think"
+    if tool == "finish":
+        return "finish", {"final_thought": act.get("message", ""), "thought": thought}, "agent_finish"
+    if tool == "task_tracker":
+        return "task_tracking", {"thought": thought}, "task_tracking"
+    return tool or "unknown", {"thought": thought, **act}, tool or "unknown"
+
+
+def _v1_to_v0(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Convert a V1 event history into V0 trajectory entries (actions paired with observations by cause)."""
+    out: List[Dict[str, Any]] = []
+    id_of: Dict[str, int] = {}           # V1 event id -> V0 integer id
+    action_of_call: Dict[str, int] = {}  # tool_call_id -> V0 action id
+    obs_type_of: Dict[int, str] = {}
+
+    def add(entry: Dict[str, Any], v1_id: Any = None) -> int:
+        entry["id"] = len(out)
+        out.append(entry)
+        if v1_id is not None:
+            id_of[str(v1_id)] = entry["id"]
+        return entry["id"]
+
+    for e in events:
+        if not isinstance(e, dict):
+            continue
+        kind = e.get("kind")
+        base = {"timestamp": e.get("timestamp"), "source": e.get("source", "agent")}
+        if kind == "ActionEvent":
+            action, args, obs_type = _v1_action(e)
+            aid = add({**base, "action": action, "args": args}, e.get("id"))
+            obs_type_of[aid] = obs_type
+            if e.get("tool_call_id"):
+                action_of_call[str(e["tool_call_id"])] = aid
+        elif kind in ("ObservationEvent", "UserRejectObservation", "AgentErrorEvent"):
+            cause = id_of.get(str(e.get("action_id"))) if e.get("action_id") is not None else None
+            if cause is None and e.get("tool_call_id") is not None:
+                cause = action_of_call.get(str(e["tool_call_id"]))
+            if cause is None:
+                continue
+            obs = e.get("observation") or {}
+            if kind == "ObservationEvent":
+                content, error = _v1_text(obs.get("content")), bool(obs.get("is_error"))
+            elif kind == "UserRejectObservation":
+                content, error = str(e.get("rejection_reason", "")), True
+            else:
+                content, error = str(e.get("error", "")), True
+            add({**base, "cause": cause, "observation": "error" if error else obs_type_of.get(cause, "run"),
+                 "content": content, "message": "error" if error else "", "extras": {}}, e.get("id"))
+        elif kind == "MessageEvent":
+            msg = e.get("llm_message") or {}
+            add({**base, "action": "message", "args": {"content": _v1_text(msg.get("content")),
+                                                      "role": msg.get("role", "")}}, e.get("id"))
+        elif kind == "SystemPromptEvent":
+            add({**base, "action": "system", "args": {}}, e.get("id"))
+        elif kind == "Condensation":
+            add({**base, "action": "condensation", "args": {"summary": e.get("summary") or ""}}, e.get("id"))
+        # ConversationStateUpdateEvent, CondensationRequest, etc. carry no agent step
+    return out
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Generator
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -386,7 +494,9 @@ class OpenHandsTraceGenerator:
         Parameters
         ----------
         trajectory_file : str
-            Path to an OpenHands ``trajectory_openhands.json``.
+            Path to an OpenHands trajectory: a V0 ``trajectory_openhands.json``
+            (a list of events), a V1 event history (current OpenHands), or an
+            OpenHands/benchmarks ``output.jsonl`` line holding ``history``.
 
         Returns
         -------
@@ -396,6 +506,13 @@ class OpenHandsTraceGenerator:
 
         with open(trajectory_file, "r", encoding="utf-8") as fh:
             raw_entries = json.load(fh)
+
+        # An OpenHands/benchmarks output.jsonl line holds the events under "history"
+        if isinstance(raw_entries, dict) and isinstance(raw_entries.get("history"), list):
+            raw_entries = raw_entries["history"]
+        if isinstance(raw_entries, list) and _is_v1_events(raw_entries):
+            logger.info("Converting OpenHands V1 events to the V0 trajectory format")
+            raw_entries = _v1_to_v0(raw_entries)
 
         if not isinstance(raw_entries, list):
             raise ValueError(

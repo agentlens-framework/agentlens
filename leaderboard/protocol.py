@@ -84,6 +84,20 @@ def reference_for(refs: Dict[str, Dict], task: str, model: str, trajectory_id: s
     return task_refs[SUBMISSION], False
 
 
+def submission_references(task_refs: Dict[str, Dict]) -> List[tuple[str, List[str]]]:
+    """The reference sets a submitted run is scored against, from leaderboard version 1.1 on.
+
+    These are the baseline models' own reference sets: for each baseline model,
+    the donors drawn from the other models (sets with fewer than MIN_DONORS runs
+    are skipped). The run's scores against them are averaged, so a submission is
+    scored exactly like a baseline model, against references from all but one
+    model. Falls back to the pooled ``_submission`` donors if no set qualifies.
+    Returns [(left-out model, donor ids)].
+    """
+    sets = [(m, d) for m, d in sorted(task_refs["by_model"].items()) if len(d) >= MIN_DONORS]
+    return sets or [("all", task_refs[SUBMISSION])]
+
+
 def all_references(rows: List[Dict[str, str]] | None = None) -> Dict[str, Dict]:
     rows = rows if rows is not None else load_annotations()
     return {
