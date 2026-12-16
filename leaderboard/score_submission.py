@@ -43,7 +43,6 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import protocol
-import scoring
 
 HERE = Path(__file__).resolve().parent
 VERSIONS = json.loads((HERE / "versions.json").read_text(encoding="utf-8"))
@@ -93,6 +92,8 @@ def reference_sets(draw_refs: dict, task: str, version: str) -> list[tuple[str |
 def _score_unit(unit: tuple) -> list[dict]:
     """Score every run of one task under one draw, against each of the draw's reference sets."""
     from swe_trace_sdk import trace as trace_api
+
+    import scoring   # needs the SDK; imported here so CI can select submissions before installing it
 
     version, draw, task, sets, task_runs, fmt = unit
     task_dir = BENCH / "trajectories" / task

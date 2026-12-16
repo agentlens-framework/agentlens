@@ -831,6 +831,20 @@ class SelectTests(unittest.TestCase):
             with self.assertRaises(vs.Failed):
                 vs.select(bad)
 
+    def test_select_runs_without_the_sdk(self):
+        # CI runs "select" before installing the SDK (leaderboard-verify.yml)
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = Path(tmp) / "changed.txt"
+            changed.write_text("leaderboard/submissions/my-agent/metadata.json\n", encoding="utf-8")
+            code = ("import runpy, sys; sys.modules['swe_trace_sdk'] = None; "
+                    f"sys.path.insert(0, {str(HERE.parent)!r}); "
+                    f"sys.argv = ['verify_submission.py', 'select', {str(changed)!r}]; "
+                    f"runpy.run_path({str(HERE.parent / 'verify_submission.py')!r}, run_name='__main__')")
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "my-agent")
+
 
 class VerifyTests(unittest.TestCase):
     """prepare, then verify honest and tampered submissions."""
