@@ -497,6 +497,22 @@ if "swebench-infer" in args:
 """
 
 
+class OpenHandsPathTests(unittest.TestCase):
+    """Runs from the current OpenHands harness (repository at /workspace/<repo>) read like the reference runs."""
+
+    def test_workspace_paths_and_conda_setup(self):
+        from swe_trace_sdk._generator_openhands import _normalize_args
+        edit = _normalize_args("replace_string_in_file", {"path": "/workspace/astropy/astropy/table/table.py"}, "edit")
+        self.assertEqual(edit["filePath"], "/astropy/table/table.py")
+        cmd = _normalize_args("run_in_terminal", {"command": "cd /workspace/astropy && source /opt/miniconda3/etc/profile.d/"
+                                                             "conda.sh ; conda activate testbed && python repro.py"}, "run")
+        self.assertEqual(cmd["command"], "cd /testbed && python repro.py")
+        self.assertEqual(_normalize_args("read_file", {"path": "/testbed/astropy/io/x.py"}, "read")["filePath"], "/astropy/io/x.py")
+        import edits
+        self.assertEqual(edits.norm(edit["filePath"]), "astropy/table/table.py")
+        self.assertTrue(edits.is_scratch(_normalize_args("create_file", {"path": "/workspace/astropy/repro.py"}, "edit")["filePath"]))
+
+
 class OpenHandsRunTests(EvaluateTests):
     """submit.py run --openhands / --from-openhands, with a stand-in for OpenHands (fake uv) and the harness."""
 

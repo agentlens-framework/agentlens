@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -109,6 +110,14 @@ _REQUIRED_ARGS: Dict[str, List[str]] = {
 
 # OpenHands workspace prefix → stripped during path normalisation.
 _OH_PATH_PREFIXES = ("testbed/",)
+# The current OpenHands SWE-bench harness checks the repository out at /workspace/<repo name>/
+# (OpenHands/benchmarks, swebench/run_infer.py) instead of /testbed/. Paths under it are made
+# repository-relative, and commands use /testbed, so traces from both harnesses look the same.
+_OH_WORKSPACE_REPO = re.compile(r"^workspace/[A-Za-z0-9_.-]+(?:/|$)", re.IGNORECASE)
+# The harness's environment needs "source .../conda.sh; conda activate testbed" before Python runs;
+# that setup is removed from commands so a step is labelled by what it runs (e.g. python, not conda).
+_OH_CONDA_SETUP = re.compile(r"(?:\bsource\s+\S*conda\.sh\s*(?:;|&&)\s*|\bconda\s+activate\s+[\w.-]+\s*(?:;|&&)\s*)")
+_OH_WORKSPACE_REPO_IN_COMMAND = re.compile(r"/workspace/[A-Za-z0-9_.-]+(?=[/\s'\";&|)]|$)")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -180,6 +189,7 @@ def _normalize_oh_path(path: str) -> str:
         return path
     # Strip leading slash and then testbed/ prefix
     stripped = path.lstrip("/\\")
+    stripped = _OH_WORKSPACE_REPO.sub("", stripped, count=1)
     for prefix in _OH_PATH_PREFIXES:
         bare = prefix.rstrip("/")
         if stripped.lower() == bare:
@@ -214,6 +224,9 @@ def _normalize_args(
     # Handle path normalisation for /testbed/ prefix
     if "filePath" in normalised:
         normalised["filePath"] = _normalize_oh_path(normalised["filePath"])
+    if isinstance(normalised.get("command"), str):
+        command = _OH_WORKSPACE_REPO_IN_COMMAND.sub("/testbed", normalised["command"])
+        normalised["command"] = _OH_CONDA_SETUP.sub("", command)
 
     # For edit/create, if content comes from file_text in the raw args
     # it was already mapped via _ARG_KEY_MAP.  But OpenHands 'create'
