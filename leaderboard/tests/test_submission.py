@@ -361,7 +361,7 @@ class RunTests(EvaluateTests):
                                      from_openhands=None, openhands=False, **extra)
         real = submit.evaluate
         buf = io.StringIO()
-        with mock.patch.object(submit, "evaluate", lambda root, **k: real(root, install=False, env=self.env)), \
+        with mock.patch.object(submit, "evaluate", lambda root, **k: real(root, install=False, env=self.env, tasks=k.get("tasks"))), \
                 contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             rc = submit.cmd_run(args)
         return rc, buf.getvalue()
@@ -381,6 +381,19 @@ class RunTests(EvaluateTests):
             rc, out = self.run_cmd()
         self.assertEqual(rc, 0, out)
         self.assertIn("0 runs to do", out)
+
+    def test_smoke_test_on_a_few_tasks(self):
+        try:
+            submit.RUNS_PER_TASK = 5   # the real rule; a smoke test is exempt from it
+            rc, out = self.run_cmd(tasks=TASKS[1])
+        finally:
+            submit.RUNS_PER_TASK = 0
+        self.assertEqual(rc, 0, out)
+        self.assertIn("2 runs to do (2 attempt(s) x 1 tasks", out)
+        self.assertIn("Smoke test on 1 task(s)", out)
+        self.assertFalse((self.out / "attempt-1" / TASKS[0]).exists())
+        with self.assertRaises(SystemExit):
+            submit.select_tasks("not-a-task")
 
 
 def v1_history(task: str, marker: str = "") -> list:
@@ -521,7 +534,7 @@ class OpenHandsRunTests(EvaluateTests):
         base.update(kw)
         real = submit.evaluate
         buf = io.StringIO()
-        with mock.patch.object(submit, "evaluate", lambda root, **k: real(root, install=False, env=self.env)), \
+        with mock.patch.object(submit, "evaluate", lambda root, **k: real(root, install=False, env=self.env, tasks=k.get("tasks"))), \
                 contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             rc = submit.cmd_run(types.SimpleNamespace(**base))
         return rc, buf.getvalue()

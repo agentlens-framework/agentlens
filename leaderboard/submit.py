@@ -264,9 +264,10 @@ def ensure_docker() -> None:
         raise SystemExit("Docker is installed but not running; start it and try again.") from e
 
 
-def evaluate(root: Path, workers: int = 4, modal: bool = False, install: bool = True, env: dict | None = None) -> list[Path]:
+def evaluate(root: Path, workers: int = 4, modal: bool = False, install: bool = True, env: dict | None = None,
+             tasks: list[str] | None = None) -> list[Path]:
     """Run the SWE-bench Verified harness for every attempt without a report.json; return the attempts evaluated."""
-    tasks = all_tasks()
+    tasks = tasks or all_tasks()
     attempts = attempt_folders(root, tasks)
     if not attempts:
         raise SystemExit(f"{root}: no runs yet. Run your agent: python leaderboard/submit.py run -- <command that runs your agent on {{task_id}}>")
@@ -460,8 +461,13 @@ def score_cached(runs: list[dict], fmt: str, cache_dir: Path | None) -> list[dic
 
 # ── Checking ──────────────────────────────────────────────────────────────
 
-def check_runs(source: Path, fmt: str = "auto", tasks: set[str] | None = None, load: bool = True) -> tuple[CheckResult, list[dict]]:
-    """Validate runs. Returns the result and the runs (each with its detected "format")."""
+def check_runs(source: Path, fmt: str = "auto", tasks: set[str] | None = None, load: bool = True,
+               runs_per_task: int | None = None) -> tuple[CheckResult, list[dict]]:
+    """Validate runs. Returns the result and the runs (each with its detected "format").
+
+    runs_per_task overrides the required runs per task (RUNS_PER_TASK); 0 skips the rule.
+    """
+    required = RUNS_PER_TASK if runs_per_task is None else runs_per_task
     res = CheckResult()
     task_list = sorted(tasks) if tasks is not None else all_tasks()
     tasks = set(task_list)
@@ -482,9 +488,9 @@ def check_runs(source: Path, fmt: str = "auto", tasks: set[str] | None = None, l
         res.errors.append(f"{len(missing_tasks)} of {len(tasks)} tasks have no runs, e.g. {missing_tasks[:3]}. "
                           "Include every task; a run that crashed counts as unresolved with its partial trajectory.")
     per_task = Counter(r["task_id"] for r in runs)
-    uneven = sorted(t for t, n in per_task.items() if n != RUNS_PER_TASK and t in tasks)
-    if RUNS_PER_TASK and uneven:
-        res.errors.append(f"every task needs exactly {RUNS_PER_TASK} runs ({RUNS_PER_TASK} attempts); {len(uneven)} task(s) differ, e.g. "
+    uneven = sorted(t for t, n in per_task.items() if n != required and t in tasks)
+    if required and uneven:
+        res.errors.append(f"every task needs exactly {required} runs ({required} attempts); {len(uneven)} task(s) differ, e.g. "
                           + ", ".join(f"{t} ({per_task[t]})" for t in uneven[:3]))
 
     hashes: dict[str, list[str]] = defaultdict(list)
@@ -681,9 +687,24 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def select_tasks(spec: str | None) -> list[str] | None:
+    """--tasks: comma-separated task ids, or N for the first N tasks; None for all tasks."""
+    if not spec:
+        return None
+    tasks = all_tasks()
+    if spec.strip().isdigit():
+        return tasks[: max(1, int(spec))]
+    chosen = [t.strip() for t in spec.split(",") if t.strip()]
+    unknown = [t for t in chosen if t not in tasks]
+    if unknown:
+        raise SystemExit(f"--tasks: unknown task id(s) {unknown}; see: python leaderboard/submit.py tasks")
+    return chosen
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
     args.runs.mkdir(parents=True, exist_ok=True)
+    subset = select_tasks(getattr(args, "tasks", None))   # a smoke test on a few tasks; not a submission
     if args.from_openhands:
         tasks = all_tasks()
         for k, path in enumerate(args.from_openhands, 1):
@@ -694,15 +715,18 @@ def cmd_run(args: argparse.Namespace) -> int:
             print("error: --openhands needs --llm-config llm.json", file=sys.stderr)
             return 1
         run_openhands(args.runs, args.llm_config, args.attempts, workspace=args.workspace, workers=args.jobs,
-                      max_iterations=args.max_iterations, checkout=args.openhands_dir)
+                      max_iterations=args.max_iterations, checkout=args.openhands_dir, tasks=subset)
     elif cmd:
-        failed = run_agent(cmd, args.runs, args.attempts, args.jobs)
+        failed = run_agent(cmd, args.runs, args.attempts, args.jobs, tasks=subset)
         if failed:
             print(f"\n{len(failed)} run(s) produced no trajectory, e.g. {failed[:3]}. Fix the cause and run the same "
                   "command again; finished runs are kept.", file=sys.stderr)
             return 1
-    evaluate(args.runs, workers=args.workers, modal=args.modal)
-    res, runs = check_runs(args.runs)
+    evaluate(args.runs, workers=args.workers, modal=args.modal, tasks=subset)
+    if subset:
+        res, runs = check_runs(args.runs, tasks=set(subset), runs_per_task=0)
+    else:
+        res, runs = check_runs(args.runs)
     print_result(res)
     if not res.ok:
         return 1
@@ -710,6 +734,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     s = sc.summarize(rows)
     label = next(v["label"] for v in sc.VERSIONS["versions"] if v["id"] == sc.CURRENT)
     print(f"\nAgentLens leaderboard, {label} · {s['runs']} runs on {s['tasks']} tasks · {summary_text(s)}")
+    if subset:
+        print(f"\nSmoke test on {len(subset)} task(s): everything works end to end. This is not a submission; "
+              f"a submission needs all {len(all_tasks())} tasks with {RUNS_PER_TASK} runs each (run without --tasks).")
+        return 0
     print("\nTo submit: python leaderboard/submit.py publish --name \"My Agent\" --model \"my-model\" "
           "--upload hf:<your-name>/agentlens-runs")
     return 0
@@ -813,6 +841,7 @@ def main() -> None:
 
     r = sub.add_parser("run", help="run your agent, evaluate with SWE-bench Verified, score with AgentLens")
     r.add_argument("--runs", type=Path, default=Path("runs"), help="runs folder (default: runs)")
+    r.add_argument("--tasks", help="smoke test: comma-separated task ids, or N for the first N tasks (not a submission)")
     r.add_argument("--attempts", type=int, default=RUNS_PER_TASK,
                    help=f"attempts per task (default {RUNS_PER_TASK}, the number the leaderboard requires)")
     r.add_argument("--jobs", type=int, default=1, help="agent runs in parallel (default 1; with --openhands, OpenHands workers)")

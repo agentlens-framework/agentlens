@@ -65,6 +65,8 @@ python leaderboard/submit.py run --openhands --llm-config llm.json --attempts 5 
 
 If it stops, run the same command again; finished attempts are kept.
 
+**Try it on a few tasks first.** `--tasks 2 --attempts 1` (or `--tasks <id>,<id>`) runs, evaluates and scores only those tasks, so you can check your setup and LLM config cheaply. It is a smoke test, not a submission: delete `runs/` (or use another `--runs` folder) before the full run.
+
 **Options:**
 - `--max-iterations` changes the step budget.
 - `--workspace remote` uses the OpenHands remote runtime instead of local Docker. It needs `RUNTIME_API_KEY`.
@@ -123,7 +125,7 @@ python leaderboard/submit.py publish \
 | Evaluate with the SWE-bench harness | `python leaderboard/submit.py evaluate runs/` (add `--modal` for the cloud) |
 | Validate the runs | `python leaderboard/submit.py check runs/` |
 | Score, package and upload | `python leaderboard/submit.py prepare runs/ --name … --model … --agent … --upload … --out leaderboard/submissions/my-agent` |
-| Open the pull request | `python leaderboard/submit.py open-pr leaderboard/submissions/my-agent` (add `--dry-run` to see the commands) |
+| Open the pull request | `python leaderboard/submit.py open-pr leaderboard/submissions/my-agent` (add `--dry-run` to see the commands, or `--repo <you>/<fork>` to try the whole flow on your own fork) |
 
 **What CI does:** it downloads the archive, confirms the SHA-256, checks the runs, re-scores them, requires an exact match with your `scores.csv`, and comments with the result and a rank preview. After a maintainer merges, the leaderboard page updates automatically.
 
