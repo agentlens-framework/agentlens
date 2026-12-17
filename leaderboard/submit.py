@@ -264,14 +264,28 @@ def ensure_docker() -> None:
         raise SystemExit("Docker is installed but not running; start it and try again.") from e
 
 
+def report_covers(attempt: Path, preds: list[dict]) -> bool:
+    """Whether the attempt's report.json evaluated all of these patches (runs added later need evaluating)."""
+    try:
+        data = json.loads((attempt / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    ids = data.get("submitted_ids") if isinstance(data, dict) else None
+    if not isinstance(ids, list):
+        return True     # a report that does not list what it evaluated (e.g. per-instance format): keep it
+    return {p["instance_id"] for p in preds} <= set(ids)
+
+
 def evaluate(root: Path, workers: int = 4, modal: bool = False, install: bool = True, env: dict | None = None,
              tasks: list[str] | None = None) -> list[Path]:
-    """Run the SWE-bench Verified harness for every attempt without a report.json; return the attempts evaluated."""
+    """Run the SWE-bench Verified harness for every attempt whose report.json is missing or does not cover all of
+    its patches (for example after failed runs were retried); return the attempts evaluated. The harness reuses its
+    earlier results for patches it already evaluated."""
     tasks = tasks or all_tasks()
     attempts = attempt_folders(root, tasks)
     if not attempts:
         raise SystemExit(f"{root}: no runs yet. Run your agent: python leaderboard/submit.py run -- <command that runs your agent on {{task_id}}>")
-    todo = [a for a in attempts if not (a / "report.json").is_file()]
+    todo = [a for a in attempts if not report_covers(a, load_predictions(a, tasks))]
     for a in attempts:
         if a not in todo:
             print(f"{a.name}: already evaluated (report.json)")

@@ -288,6 +288,17 @@ class EvaluateTests(unittest.TestCase):
         # Evaluated attempts are skipped the next time
         self.assertEqual(submit.evaluate(self.runs, install=False, env=self.env), [])
 
+    def test_runs_added_later_are_evaluated(self):
+        a2 = self.runs / "attempt-2"
+        late = a2 / f"{TASKS[1]}.diff"
+        patch = late.read_text(encoding="utf-8")
+        late.unlink()                                   # attempt-2's second task failed at first...
+        self.assertEqual(submit.evaluate(self.runs, install=False, env=self.env), [self.runs / "attempt-1", a2])
+        self.assertEqual(submit.read_report(a2 / "report.json"), set())
+        late.write_text(patch, encoding="utf-8")        # ...and was retried later
+        self.assertEqual(submit.evaluate(self.runs, install=False, env=self.env), [a2])
+        self.assertEqual(submit.read_report(a2 / "report.json"), {TASKS[1]})
+
     def test_missing_patches(self):
         (self.runs / "attempt-1" / "predictions.jsonl").unlink()
         with self.assertRaises(SystemExit) as e:
