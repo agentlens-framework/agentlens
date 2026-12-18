@@ -404,6 +404,30 @@ def openhands_checkout(path: Path | None) -> Path:
     return home
 
 
+def forget_unfinished(outdir: Path, finished: set[str]) -> int:
+    """Remove instances without a finished run from an OpenHands output folder's resume files, so that running
+    the attempt again retries them. OpenHands records every instance it tried, including those that failed (for
+    example on rate limits), and skips them when it resumes. Returns how many were removed; keeps a .bak copy."""
+    removed = 0
+    for f in sorted(outdir.glob("output.critic_attempt_*.jsonl")):
+        lines = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        keep = []
+        for ln in lines:
+            try:
+                done = json.loads(ln).get("instance_id") in finished
+            except ValueError:
+                done = False
+            if done:
+                keep.append(ln)
+        if len(keep) < len(lines):
+            backup = f.with_name(f.name + ".bak")
+            if not backup.exists():
+                shutil.copy(f, backup)
+            f.write_text("".join(ln + "\n" for ln in keep), encoding="utf-8")
+            removed = max(removed, len(lines) - len(keep))
+    return removed
+
+
 def run_openhands(root: Path, llm_config: Path, attempts: int, workspace: str = "docker", workers: int = 4,
                   max_iterations: int = MAX_ITERATIONS, checkout: Path | None = None, tasks: list[str] | None = None) -> None:
     """Run OpenHands (OpenHands/benchmarks) on every task for each attempt and import the results into root."""
@@ -430,6 +454,11 @@ def run_openhands(root: Path, llm_config: Path, attempts: int, workspace: str = 
         (work / ".images-built").write_text("", encoding="utf-8")
     for k in pending:
         note = f"attempt-{k}"
+        finished = {t for t in tasks if _find_trajectory(root / note, t) is not None}
+        for out in (p.parent for p in (work / "outputs").rglob("output.jsonl") if p.parent.name.endswith(f"_N_{note}")):
+            n = forget_unfinished(out, finished)
+            if n:
+                print(f"OpenHands, attempt {k}: retrying {n} run(s) that did not finish")
         print(f"OpenHands, attempt {k} of {attempts}: {len(tasks)} tasks (max {max_iterations} steps each) ...")
         try:
             subprocess.run(["uv", "run", "swebench-infer", str(llm_config.resolve()), *common, "--workspace", workspace,

@@ -508,6 +508,19 @@ if "swebench-infer" in args:
 """
 
 
+class OpenHandsResumeTests(unittest.TestCase):
+    def test_unfinished_instances_are_retried(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            f = out / "output.critic_attempt_1.jsonl"
+            f.write_text("".join(json.dumps({"instance_id": i, "error": e}) + "\n"
+                                 for i, e in (("a", None), ("b", "RateLimitError"), ("c", None))), encoding="utf-8")
+            self.assertEqual(submit.forget_unfinished(out, {"a", "c"}), 1)
+            self.assertEqual([json.loads(ln)["instance_id"] for ln in f.read_text(encoding="utf-8").splitlines()], ["a", "c"])
+            self.assertEqual(len((out / "output.critic_attempt_1.jsonl.bak").read_text(encoding="utf-8").splitlines()), 3)
+            self.assertEqual(submit.forget_unfinished(out, {"a", "c"}), 0)
+
+
 class OpenHandsPathTests(unittest.TestCase):
     """Runs from the current OpenHands harness (repository at /workspace/<repo>) read like the reference runs."""
 
