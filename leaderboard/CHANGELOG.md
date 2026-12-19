@@ -2,7 +2,15 @@
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) shows the current version. Each earlier version keeps its own page, linked from the leaderboard's Versions panel, which also lists the changes made since. Versions are listed in [`versions.json`](versions.json), and [`scoring.py`](scoring.py) defines how each one scores a run.
 
-## Version 1.1.1 (current)
+## Version 1.1.2 (current)
+
+Submission tools only; leaderboard scores, rankings and the scoring rule are those of version 1.1, and submissions record `leaderboard_version` 1.1.
+
+- The OpenHands reader reads runs from the current OpenHands SWE-bench harness, which checks the repository out at `/workspace/<repo>/` and activates conda before running Python. File paths are made repository-relative, commands use `/testbed`, and the conda setup is left out, so a run's edits and steps are compared with the reference runs on the same terms.
+- `submit.py run`, called again, retries the OpenHands runs of an attempt that did not finish (for example on rate limits).
+- `submit.py evaluate` evaluates an attempt again when runs were added to it after its first evaluation.
+
+## Version 1.1.1
 
 Submission tools only; leaderboard scores, rankings and the scoring rule are those of version 1.1, and submissions record `leaderboard_version` 1.1.
 
