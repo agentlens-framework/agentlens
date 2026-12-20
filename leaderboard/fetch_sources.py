@@ -22,10 +22,12 @@ from pathlib import Path
 
 import edits
 import protocol
+from benchmarks import swebench_verified
 
 HERE = Path(__file__).resolve().parent
 BENCH = protocol.ROOT / "agentlens-bench"
-DATASET = "https://datasets-server.huggingface.co/rows?dataset=princeton-nlp/SWE-bench_Verified&config=default&split=test&offset={}&length=100"
+DATASET = ("https://datasets-server.huggingface.co/rows?dataset=" + swebench_verified.HF_DATASET
+           + "&config=default&split=test&offset={}&length=100")
 
 
 def get(url: str) -> bytes:

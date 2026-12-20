@@ -88,4 +88,5 @@ The code is released under the [MIT License](LICENSE). The AgentLens-Bench datas
 
 ## Contributing
 
-This project welcomes contributions and suggestions. Please open an issue or pull request.
+This project welcomes contributions and suggestions. Please open an issue or pull request. To add support
+for another agent harness or benchmark, see [`docs/EXTENDING.md`](docs/EXTENDING.md).

@@ -1,8 +1,8 @@
 """Import runs you already have: exports from an evaluation platform, one zip (or folder) per run.
 
 Each export holds one run of one task: the platform's run metadata (run_metadata.json), the agent's
-output (usually a nested <...>-output.zip), the patch and the platform's own test result. Two harnesses
-are read:
+output (usually a nested <...>-output.zip), the patch and the platform's own test result (eval.json).
+This module reads the platform's part; each harness module (harnesses/) reads its own output:
 
     GitHub Copilot CLI   copilot-cli.jsonl (the session's JSON event stream) and changes.patch
     OpenHands            output.jsonl (the run's history and git_patch), and the OpenHands config
@@ -29,11 +29,16 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+import harnesses
+from benchmarks import CURRENT as bench
+from common import load_json as _json
+from common import norm_model, same_model
+
 MAX_EXPORT_BYTES = 2 << 30      # uncompressed size of one export, nested zips included
 MAX_MEMBERS = 20_000
-TASK_RE = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*__[A-Za-z0-9_.-]+-\d+)")
-MARKERS = ("copilot-cli.jsonl", "output.jsonl", "eval.json", "changes.patch", "pinned.patch")
-COPILOT, OPENHANDS = "GitHub Copilot CLI", "OpenHands"
+TASK_RE = bench.TASK_ID
+MARKERS = harnesses.EXPORT_MARKERS
+COPILOT, OPENHANDS = harnesses.copilot.NAME, harnesses.openhands.NAME
 # Credentials that must never be published. A match blocks the import.
 SECRET_RES = {
     "an OpenAI-style API key": re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}"),
@@ -64,18 +69,6 @@ class Export:
     max_iterations: int | None = None
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-
-
-def norm_model(name: str | None) -> str:
-    """A model name for comparing: no provider prefix, lowercase, only letters and digits."""
-    name = (name or "").strip().lower().rsplit("/", 1)[-1]
-    return re.sub(r"[^a-z0-9]+", "", name)
-
-
-def same_model(a: str | None, b: str | None) -> bool:
-    """Whether two names refer to the same model, e.g. 'claude-opus-5.5' and 'opus-5.5', or 'openai/gpt-6.2-sol'."""
-    x, y = norm_model(a), norm_model(b)
-    return bool(x and y) and (x == y or x.endswith(y) or y.endswith(x))
 
 
 # ── Unpacking ─────────────────────────────────────────────────────────────
@@ -143,13 +136,6 @@ def find_output(root: Path, work: Path) -> Path | None:
 
 # ── Reading one export ────────────────────────────────────────────────────
 
-def _json(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
 def _result(out: Path, task: str | None) -> bool | None:
     """The platform's test result: eval.json or report.json, {"<task>": {"resolved": ...}}."""
     for name in ("eval.json", "report.json"):
@@ -191,64 +177,6 @@ def _started(meta: dict) -> str:
     return ""
 
 
-def _copilot(out: Path, exp: Export) -> None:
-    stream = out / "copilot-cli.jsonl"
-    data = stream.read_bytes()
-    exp.harness = COPILOT
-    exp.trajectory = ("events.jsonl", data)
-    for line in data.decode("utf-8", "replace").splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and event.get("type") == "session.start":
-            d = event.get("data") or {}
-            exp.harness_version = d.get("copilotVersion") or exp.harness_version
-            session_model = d.get("selectedModel")
-            if session_model:
-                if exp.model and not same_model(exp.model, session_model):
-                    exp.errors.append(f"the platform says model {exp.model!r} but the session ran {session_model!r}")
-                exp.model = session_model
-            exp.started = exp.started or d.get("startTime") or ""
-            break
-    patch = out / "changes.patch"
-    if patch.is_file():
-        exp.patch = patch.read_text(encoding="utf-8", errors="replace")
-
-
-def _openhands(out: Path, exp: Export) -> None:
-    rows = []
-    for line in (out / "output.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.strip():
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                exp.errors.append("output.jsonl has a line that is not JSON")
-                return
-    rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("history"), list)]
-    if exp.task:
-        rows = [r for r in rows if r.get("instance_id") == exp.task] or rows
-    if len(rows) != 1:
-        exp.errors.append(f"output.jsonl should hold one run, it holds {len(rows)}")
-        return
-    row = rows[0]
-    exp.harness = OPENHANDS
-    exp.task = exp.task or row.get("instance_id")
-    exp.trajectory = ("trajectory.json", json.dumps(row["history"]).encode("utf-8"))
-    exp.patch = (row.get("test_result") or {}).get("git_patch")
-    if exp.patch is None and (out / "pinned.patch").is_file():
-        exp.patch = (out / "pinned.patch").read_text(encoding="utf-8", errors="replace")
-    configs = sorted(out.rglob("metadata.json"))
-    config = next((c for c in (_json(p) for p in configs) if isinstance(c, dict) and isinstance(c.get("llm"), dict)), None)
-    llm_model = ((config or {}).get("llm") or {}).get("model") or ((row.get("metadata") or {}).get("llm") or {}).get("model")
-    if llm_model:
-        if exp.model and not same_model(exp.model, llm_model):
-            exp.errors.append(f"the platform says model {exp.model!r} but OpenHands ran {llm_model!r}")
-        exp.model = exp.model or llm_model
-    if config and isinstance(config.get("max_iterations"), int):
-        exp.max_iterations = config["max_iterations"]
-
-
 def read_export(source: Path, work: Path) -> Export:
     exp = Export(source=source.name)
     try:
@@ -271,14 +199,13 @@ def read_export(source: Path, work: Path) -> Export:
         exp.run_id = str(meta["runId"]) if meta.get("runId") else None
     out = find_output(root, work)
     if out is None:
-        exp.errors.append("no agent output found (copilot-cli.jsonl or output.jsonl)")
+        exp.errors.append(f"no agent output found ({' or '.join(h.EXPORT_FILE for h in harnesses.ALL)})")
         return exp
-    if (out / "copilot-cli.jsonl").is_file():
-        _copilot(out, exp)
-    elif (out / "output.jsonl").is_file():
-        _openhands(out, exp)
+    harness = harnesses.for_export(out)
+    if harness is not None:
+        harness.read_export(out, exp)
     else:
-        exp.errors.append("no trajectory: neither copilot-cli.jsonl (Copilot CLI) nor output.jsonl (OpenHands)")
+        exp.errors.append(f"no trajectory: no {harnesses.export_names()}")
     if exp.task is None:
         data = _json(out / "eval.json")
         if isinstance(data, dict) and len(data) == 1:
@@ -286,7 +213,8 @@ def read_export(source: Path, work: Path) -> Export:
     if exp.task is None:
         exp.errors.append("cannot tell which task this run is")
     if exp.patch is None and exp.trajectory is not None:
-        exp.errors.append("no patch (changes.patch, pinned.patch or the run's git_patch)")
+        exp.errors.append(f"no patch ({', '.join(n for h in harnesses.ALL for n in h.EXPORT_PATCH_FILES)} "
+                          "or the run's git_patch)")
     exp.resolved = _result(out, exp.task)
     if exp.resolved is None:
         exp.warnings.append("no platform test result (eval.json); evaluate with: python leaderboard/submit.py evaluate runs/")

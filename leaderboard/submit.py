@@ -49,6 +49,10 @@ Other commands, for doing one step at a time:
 
 Requires the SDK (pip install ./sdk), Docker or a Modal account for the
 SWE-bench harness, and gh for the pull request.
+
+Code layout: this file holds the commands and the checks. The runs folder layout is in layout.py,
+the benchmark's tasks and grading in benchmarks/, each harness's export reading, checks and runner in
+harnesses/, and small shared helpers in common.py (docs/EXTENDING.md).
 """
 
 from __future__ import annotations
@@ -56,14 +60,13 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import csv
-import importlib.util
-import os
-import shutil
 import gzip
 import hashlib
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -71,19 +74,39 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import common
+import harnesses
+import layout
 import protocol
 import score_submission as sc
+from benchmarks import CURRENT as bench
+from common import run, sha256_file
+from harnesses import openhands as oh
 
 RUNS_PER_TASK = 5   # runs (attempts) of every task that a submission must have
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 UPSTREAM = "agentlens-framework/agentlens"
-SWEBENCH_DATASET = "SWE-bench/SWE-bench_Verified"
-PREDICTION_FILES = ("predictions.jsonl", "predictions.json", "preds.json", "all_preds.jsonl")
-OPENHANDS_REPO = "https://github.com/OpenHands/benchmarks"
-OPENHANDS_COMMIT = "07f0e162072b71f43379d46d603bce9786fa07c8"   # OpenHands/benchmarks main, 2026-11-24
-OPENHANDS_DATASET = "princeton-nlp/SWE-bench_Verified"
-MAX_ITERATIONS = 100   # the step budget the reference runs had
-TRAJECTORY_NAMES = ("trajectory_openhands.json", "trajectory.json", "events.jsonl")
+
+# Names from the modules this file builds on, kept importable from submit.
+SWEBENCH_DATASET = bench.DATASET
+PREDICTION_FILES = bench.PREDICTION_FILES
+read_report = bench.read_report
+load_predictions = bench.load_predictions
+report_covers = bench.report_covers
+ensure_swebench = bench.ensure_harness
+ensure_docker = common.ensure_docker
+TRAJECTORY_NAMES = layout.TRAJECTORY_NAMES
+_task_dirs = layout.task_dirs
+_find_patch = layout.find_patch
+_find_trajectory = layout.find_trajectory
+_provenance = layout.provenance
+OPENHANDS_REPO = oh.REPO
+OPENHANDS_COMMIT = oh.COMMIT
+OPENHANDS_DATASET = oh.DATASET
+MAX_ITERATIONS = oh.MAX_ITERATIONS
+import_openhands = oh.import_output
+openhands_checkout = oh.prepare_checkout
+forget_unfinished = oh.forget_unfinished
 
 
 @dataclass
@@ -97,16 +120,8 @@ class CheckResult:
         return not self.errors
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def all_tasks() -> list[str]:
-    return sorted({r["task_id"] for r in protocol.load_annotations()})
+    return bench.tasks()
 
 
 _BENCH_HASHES: set[str] | None = None
@@ -135,70 +150,6 @@ def detect_format(path: Path) -> str:
     return fmt
 
 
-def read_report(path: Path) -> set[str] | None:
-    """Resolved task ids from a SWE-bench harness report, or None if the file is not one."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if isinstance(data, dict) and isinstance(data.get("resolved_ids"), list):
-        return set(data["resolved_ids"])
-    # Per-instance reports: {"<task_id>": {"resolved": true}, ...}
-    if isinstance(data, dict) and data and all(isinstance(v, dict) and "resolved" in v for v in data.values()):
-        return {k for k, v in data.items() if v["resolved"]}
-    return None
-
-
-def _task_dirs(attempt: Path, task: str) -> list[Path]:
-    """Folders for one task: named by the task id, or the id followed by a separator."""
-    if not attempt.is_dir():
-        return []
-    return sorted(p for p in attempt.iterdir() if p.is_dir() and p.name.startswith(task)
-                  and (p.name == task or p.name[len(task)] in "-_."))
-
-
-def _find_patch(attempt: Path, task: str) -> Path | None:
-    for ext in (".patch", ".diff"):
-        if (attempt / f"{task}{ext}").is_file():
-            return attempt / f"{task}{ext}"
-    for folder in _task_dirs(attempt, task):
-        hits = sorted(folder.rglob("*.diff")) + sorted(folder.rglob("*.patch"))
-        if hits:
-            return hits[0]
-    return None
-
-
-def _find_trajectory(attempt: Path, task: str) -> Path | None:
-    if not attempt.is_dir():
-        return None
-    for ext in (".json", ".jsonl"):
-        direct = attempt / f"{task}{ext}"
-        if direct.is_file():
-            return direct
-    for folder in _task_dirs(attempt, task):
-        for name in TRAJECTORY_NAMES:
-            hits = sorted(folder.rglob(name))
-            if hits:
-                return hits[0]
-        jsons = [p for p in folder.rglob("*.json") if p.name != "report.json"]
-        if len(jsons) == 1:
-            return jsons[0]
-    return None
-
-
-def _provenance(attempt: Path, task: str) -> dict:
-    """The run's provenance.json (written by import: the platform's run id and start time), if any."""
-    for folder in _task_dirs(attempt, task):
-        path = folder / "provenance.json"
-        if path.is_file():
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except ValueError:
-                return {}
-            return {k: str(v) for k, v in data.items() if k in ("started", "platform_run_id") and v}
-    return {}
-
-
 def discover_runs(root: Path, tasks: list[str]) -> list[dict]:
     """Runs from a folder of attempts (see the module docstring)."""
     def report_in(folder: Path) -> tuple[Path, set[str]] | None:
@@ -216,10 +167,10 @@ def discover_runs(root: Path, tasks: list[str]) -> list[dict]:
     for attempt in attempts:
         _, resolved = report_in(attempt)
         for task in tasks:
-            traj = _find_trajectory(attempt, task)
+            traj = layout.find_trajectory(attempt, task)
             if traj is not None:
-                patch = _find_patch(attempt, task)
-                prov = _provenance(attempt, task)
+                patch = layout.find_patch(attempt, task)
+                prov = layout.provenance(attempt, task)
                 runs.append({"task_id": task, "trajectory": str(traj.resolve()), "resolved": task in resolved,
                              "run_id": f"{task}#{len(runs)}", "attempt": attempt.name,
                              "patch": str(patch.resolve()) if patch else "",
@@ -239,68 +190,11 @@ def load_runs(source: Path, tasks: list[str]) -> list[dict]:
 def attempt_folders(root: Path, tasks: list[str]) -> list[Path]:
     """Attempt folders: root itself if it holds runs, else its sub-folders that do."""
     def holds_runs(folder: Path) -> bool:
-        return any((folder / n).is_file() for n in PREDICTION_FILES + ("report.json",)) or \
-            any(_find_trajectory(folder, t) for t in tasks[:5] + tasks[-5:])
+        return any((folder / n).is_file() for n in bench.PREDICTION_FILES + ("report.json",)) or \
+            any(layout.find_trajectory(folder, t) for t in tasks[:5] + tasks[-5:])
     if holds_runs(root):
         return [root]
     return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and holds_runs(p))
-
-
-def load_predictions(attempt: Path, tasks: list[str]) -> list[dict]:
-    """The attempt's patches for our tasks, in SWE-bench prediction format."""
-    preds: dict[str, dict] = {}
-    for name in PREDICTION_FILES:
-        path = attempt / name
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        if path.suffix == ".jsonl":
-            items = [json.loads(line) for line in text.splitlines() if line.strip()]
-        else:
-            data = json.loads(text)
-            items = list(data.values()) if isinstance(data, dict) else data
-        for item in items:
-            if item.get("instance_id") in tasks:
-                preds[item["instance_id"]] = item
-        break
-    for task in tasks:
-        if task not in preds and (patch := _find_patch(attempt, task)) is not None:
-            preds[task] = {"instance_id": task, "model_patch": patch.read_text(encoding="utf-8")}
-    for p in preds.values():
-        p.setdefault("model_name_or_path", "agent")
-        p["model_patch"] = p.get("model_patch") or ""
-    return [preds[t] for t in tasks if t in preds]
-
-
-def ensure_swebench(install: bool) -> None:
-    if importlib.util.find_spec("swebench") is not None:
-        return
-    if not install:
-        raise SystemExit("The SWE-bench harness is not installed: pip install swebench")
-    print("Installing the SWE-bench harness (pip install swebench) ...")
-    run([sys.executable, "-m", "pip", "install", "--quiet", "swebench"])
-
-
-def ensure_docker() -> None:
-    if shutil.which("docker") is None:
-        raise SystemExit("The SWE-bench harness runs each task's tests in Docker, which is not installed. "
-                         "Install Docker, or evaluate in the cloud with --modal (needs a Modal account: pip install modal && modal setup).")
-    try:
-        subprocess.run(["docker", "info"], check=True, capture_output=True, timeout=60)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        raise SystemExit("Docker is installed but not running; start it and try again.") from e
-
-
-def report_covers(attempt: Path, preds: list[dict]) -> bool:
-    """Whether the attempt's report.json evaluated all of these patches (runs added later need evaluating)."""
-    try:
-        data = json.loads((attempt / "report.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    ids = data.get("submitted_ids") if isinstance(data, dict) else None
-    if not isinstance(ids, list):
-        return True     # a report that does not list what it evaluated (e.g. per-instance format): keep it
-    return {p["instance_id"] for p in preds} <= set(ids)
 
 
 def evaluate(root: Path, workers: int = 4, modal: bool = False, install: bool = True, env: dict | None = None,
@@ -312,43 +206,39 @@ def evaluate(root: Path, workers: int = 4, modal: bool = False, install: bool = 
     attempts = attempt_folders(root, tasks)
     if not attempts:
         raise SystemExit(f"{root}: no runs yet. Run your agent: python leaderboard/submit.py run -- <command that runs your agent on {{task_id}}>")
-    todo = [a for a in attempts if not report_covers(a, load_predictions(a, tasks))]
+    todo = [a for a in attempts if not bench.report_covers(a, bench.load_predictions(a, tasks))]
     for a in attempts:
         if a not in todo:
             print(f"{a.name}: already evaluated (report.json)")
     if not todo:
         return []
-    ensure_swebench(install)
+    bench.ensure_harness(install)
     if not modal:
-        ensure_docker()
+        common.ensure_docker()
     for attempt in todo:
-        preds = load_predictions(attempt, tasks)
+        preds = bench.load_predictions(attempt, tasks)
         if not preds:
             raise SystemExit(f"{attempt}: no patches found. Add predictions.jsonl (instance_id, model_patch) "
                              "or a <task_id>.patch file per task.")
         missing = len(tasks) - len(preds)
-        print(f"{attempt.name}: evaluating {len(preds)} patches with the SWE-bench Verified harness"
+        print(f"{attempt.name}: evaluating {len(preds)} patches with the {bench.NAME} harness"
               + (f" ({missing} task(s) have no patch and count as unresolved)" if missing else ""))
         work = attempt / ".swebench"
         work.mkdir(exist_ok=True)
         pred_file = work / "predictions.jsonl"
         pred_file.write_text("".join(json.dumps(p) + "\n" for p in preds), encoding="utf-8")
         run_id = f"agentlens-{attempt.name}"
-        cmd = [sys.executable, "-m", "swebench.harness.run_evaluation", "--dataset_name", SWEBENCH_DATASET,
-               "--predictions_path", str(pred_file.resolve()), "--instance_ids", *[p["instance_id"] for p in preds],
-               "--run_id", run_id, "--max_workers", str(workers), "--report_dir", str(work.resolve())]
-        if modal:
-            cmd += ["--modal", "true"]
+        cmd = bench.harness_command(pred_file, [p["instance_id"] for p in preds], run_id, workers=workers, modal=modal)
         print("$ " + " ".join(cmd[:8]) + " ...")
         try:
             subprocess.run(cmd, check=True, cwd=work, env=env)
         except subprocess.CalledProcessError as e:
             raise SystemExit(f"{attempt.name}: the SWE-bench harness failed ({e.returncode}); see the output above") from e
-        reports = [p for p in work.glob(f"*.{run_id}.json") if read_report(p) is not None]
-        if not reports:
+        report = bench.find_report(work, run_id)
+        if report is None:
             raise SystemExit(f"{attempt.name}: the harness wrote no report in {work}")
-        shutil.copy(reports[0], attempt / "report.json")
-        print(f"{attempt.name}: {len(read_report(attempt / 'report.json'))} of {len(tasks)} tasks resolved -> {attempt / 'report.json'}")
+        shutil.copy(report, attempt / "report.json")
+        print(f"{attempt.name}: {len(bench.read_report(attempt / 'report.json'))} of {len(tasks)} tasks resolved -> {attempt / 'report.json'}")
     return todo
 
 
@@ -363,7 +253,7 @@ def run_agent(cmd: list[str], root: Path, attempts: int, jobs: int = 1, tasks: l
     for k in range(1, attempts + 1):
         for task in tasks:
             out = root / f"attempt-{k}" / task
-            if _find_trajectory(out.parent, task) is None:
+            if layout.find_trajectory(out.parent, task) is None:
                 todo.append((k, task, out))
     done = attempts * len(tasks) - len(todo)
     print(f"Running your agent: {len(todo)} runs to do ({attempts} attempt(s) x {len(tasks)} tasks"
@@ -387,121 +277,18 @@ def run_agent(cmd: list[str], root: Path, attempts: int, jobs: int = 1, tasks: l
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         for i, (name, code) in enumerate(pool.map(one, todo), 1):
             attempt, task = name.split("/")
-            ok = _find_trajectory(root / attempt, task) is not None
+            ok = layout.find_trajectory(root / attempt, task) is not None
             if not ok:
                 failed.append(name)
             print(f"  [{i}/{len(todo)}] {name}: " + ("done" if ok else f"no trajectory (exit {code}, see agent.log)"))
     return failed
 
 
-def import_openhands(output_jsonl: Path, attempt_dir: Path, tasks: list[str]) -> int:
-    """Write each task's history and patch from an OpenHands output.jsonl into attempt_dir; return how many."""
-    n = 0
-    for line in output_jsonl.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        task = row.get("instance_id")
-        if task not in tasks or not isinstance(row.get("history"), list):
-            continue
-        out = attempt_dir / task
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "trajectory.json").write_text(json.dumps(row["history"]), encoding="utf-8")
-        (out / "patch.diff").write_text(((row.get("test_result") or {}).get("git_patch")) or "", encoding="utf-8")
-        n += 1
-    return n
-
-
-def openhands_checkout(path: Path | None) -> Path:
-    """The OpenHands/benchmarks checkout to use, cloned at the pinned commit if needed."""
-    if path is not None:
-        if not (path / "pyproject.toml").is_file():
-            raise SystemExit(f"{path} is not an OpenHands/benchmarks checkout")
-        return path
-    home = Path(os.environ.get("AGENTLENS_CACHE", Path.home() / ".cache" / "agentlens")) / "openhands-benchmarks"
-    if not (home / ".agentlens-ready").is_file():
-        for tool in ("git", "uv", "make"):
-            if shutil.which(tool) is None:
-                raise SystemExit(f"Setting up OpenHands needs {tool}" + (" (https://docs.astral.sh/uv/)" if tool == "uv" else ""))
-        if not home.exists():
-            run(["git", "clone", OPENHANDS_REPO, str(home)])
-        run(["git", "-C", str(home), "checkout", "--quiet", OPENHANDS_COMMIT])
-        subprocess.run(["make", "build"], cwd=home, check=True)
-        (home / ".agentlens-ready").write_text(OPENHANDS_COMMIT + "\n", encoding="utf-8")
-    return home
-
-
-def forget_unfinished(outdir: Path, finished: set[str]) -> int:
-    """Remove instances without a finished run from an OpenHands output folder's resume files, so that running
-    the attempt again retries them. OpenHands records every instance it tried, including those that failed (for
-    example on rate limits), and skips them when it resumes. Returns how many were removed; keeps a .bak copy."""
-    removed = 0
-    for f in sorted(outdir.glob("output.critic_attempt_*.jsonl")):
-        lines = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        keep = []
-        for ln in lines:
-            try:
-                done = json.loads(ln).get("instance_id") in finished
-            except ValueError:
-                done = False
-            if done:
-                keep.append(ln)
-        if len(keep) < len(lines):
-            backup = f.with_name(f.name + ".bak")
-            if not backup.exists():
-                shutil.copy(f, backup)
-            f.write_text("".join(ln + "\n" for ln in keep), encoding="utf-8")
-            removed = max(removed, len(lines) - len(keep))
-    return removed
-
-
 def run_openhands(root: Path, llm_config: Path, attempts: int, workspace: str = "docker", workers: int = 4,
                   max_iterations: int = MAX_ITERATIONS, checkout: Path | None = None, tasks: list[str] | None = None) -> None:
-    """Run OpenHands (OpenHands/benchmarks) on every task for each attempt and import the results into root."""
-    tasks = tasks or all_tasks()
-    if not llm_config.is_file():
-        raise SystemExit(f"{llm_config}: LLM config not found. It is a JSON file such as "
-                         '{"model": "anthropic/claude-sonnet-4-5", "api_key": "..."}')
-    pending = [k for k in range(1, attempts + 1)
-               if any(_find_trajectory(root / f"attempt-{k}", t) is None for t in tasks)]
-    if not pending:
-        print(f"All {attempts} attempt(s) already have OpenHands runs")
-        return
-    if workspace == "docker":
-        ensure_docker()
-    repo = openhands_checkout(checkout)
-    work = (root / ".openhands").resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    ids = work / "tasks.txt"
-    ids.write_text("\n".join(tasks) + "\n", encoding="utf-8")
-    common = ["--dataset", OPENHANDS_DATASET, "--split", "test", "--select", str(ids)]
-    if workspace == "docker" and not (work / ".images-built").is_file():
-        print(f"Building OpenHands Docker images for the {len(tasks)} tasks (once) ...")
-        subprocess.run(["uv", "run", "python", "-m", "benchmarks.swebench.build_images", *common], cwd=repo, check=True)
-        (work / ".images-built").write_text("", encoding="utf-8")
-    for k in pending:
-        note = f"attempt-{k}"
-        finished = {t for t in tasks if _find_trajectory(root / note, t) is not None}
-        for out in (p.parent for p in (work / "outputs").rglob("output.jsonl") if p.parent.name.endswith(f"_N_{note}")):
-            n = forget_unfinished(out, finished)
-            if n:
-                print(f"OpenHands, attempt {k}: retrying {n} run(s) that did not finish")
-        print(f"OpenHands, attempt {k} of {attempts}: {len(tasks)} tasks (max {max_iterations} steps each) ...")
-        try:
-            subprocess.run(["uv", "run", "swebench-infer", str(llm_config.resolve()), *common, "--workspace", workspace,
-                            "--num-workers", str(workers), "--max-iterations", str(max_iterations),
-                            "--output-dir", str(work / "outputs"), "--note", note, "--n-critic-runs", "1"],
-                           cwd=repo, check=True)
-        except subprocess.CalledProcessError as e:
-            raise SystemExit(f"OpenHands failed on attempt {k} ({e.returncode}). Run the same command again to resume.") from e
-        outputs = sorted(p for p in (work / "outputs").rglob("output.jsonl") if p.parent.name.endswith(f"_N_{note}"))
-        if not outputs:
-            raise SystemExit(f"OpenHands wrote no output.jsonl for attempt {k} under {work / 'outputs'}")
-        n = import_openhands(outputs[-1], root / note, tasks)
-        print(f"  imported {n} of {len(tasks)} runs into {root / note}")
-    (root / "agentlens-run.json").write_text(json.dumps({
-        "harness": "OpenHands", "openhands_benchmarks_commit": OPENHANDS_COMMIT if checkout is None else "custom",
-        "max_iterations": max_iterations, "workspace": workspace}, indent=2) + "\n", encoding="utf-8")
+    """Run OpenHands on every task (or the given ones) for each attempt; see harnesses/openhands.py."""
+    oh.run(root, llm_config, attempts, tasks or all_tasks(), workspace=workspace, workers=workers,
+           max_iterations=max_iterations, checkout=checkout)
 
 
 def runs_fingerprint(runs: list[dict]) -> str:
@@ -581,7 +368,7 @@ def check_runs(source: Path, fmt: str = "auto", tasks: set[str] | None = None, l
     reused = [i for i, n in platform_ids.items() if n > 1]
     if reused:
         res.errors.append(f"{len(reused)} platform run id(s) appear more than once, e.g. {reused[:3]}; each run counts once")
-    import importer
+    import importer   # importer.when: platform start times
     by_task: dict[str, list[dict]] = defaultdict(list)
     for r in runs:
         by_task[r["task_id"]].append(r)
@@ -633,21 +420,13 @@ def check_runs(source: Path, fmt: str = "auto", tasks: set[str] | None = None, l
             res.warnings += [f"{r['run_id']}: {m}" for m in warns]
         n, sig = integrity.step_signature(states)
         signatures[r["run_id"]] = (r["task_id"], n, sig)
-        if (model := integrity.trajectory_model(t, r["trajectory"])) is not None:
+        if (model := harnesses.trajectory_model(t, r["trajectory"])) is not None:
             res.models.add(model)
-        res.errors += [f"{r['run_id']}: {m}" for m in integrity.step_budget(r["trajectory"])]
-        journals = t.metadata.get("journal_files") or []
-        if t.metadata.get("journal_incomplete") or len(journals) > 1:
-            # The archive holds one file per run, so a session log split over several files would be
-            # scored differently by CI. Copilot only splits it when COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES is set.
-            res.errors.append(f"{r['run_id']}: the Copilot session log is split over several files ({', '.join(journals)})"
-                              + (" and an earlier one is missing" if t.metadata.get("journal_incomplete") else "")
-                              + "; rerun without COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES")
+        res.errors += [f"{r['run_id']}: {m}" for m in harnesses.run_problems(t, r["trajectory"])]
     errs, warns = integrity.copies(signatures)
     res.errors += errs
     res.warnings += warns
-    import importer
-    distinct = {importer.norm_model(m): m for m in res.models}
+    distinct = {common.norm_model(m): m for m in res.models}
     if len(distinct) > 1:
         res.errors.append(f"the trajectories ran different models ({', '.join(sorted(distinct.values()))}); "
                           "a submission is one model")
@@ -716,19 +495,6 @@ def upload(archive: Path, target: str, tag: str) -> str:
     raise SystemExit(f"--upload must be hf:<namespace>/<dataset> or gh:<owner>/<repo>, got {target!r}")
 
 
-def run(cmd: list[str], dry_run: bool = False, capture: bool = False) -> str:
-    print("$ " + " ".join(cmd))
-    if dry_run:
-        return ""
-    try:
-        out = subprocess.run(cmd, check=True, text=True, capture_output=capture)
-    except FileNotFoundError as e:
-        raise SystemExit(f"{cmd[0]} is not installed") from e
-    except subprocess.CalledProcessError as e:
-        raise SystemExit(f"command failed ({e.returncode}): {' '.join(cmd)}\n{e.stderr or ''}") from e
-    return (out.stdout or "").strip()
-
-
 # ── Commands ──────────────────────────────────────────────────────────────
 
 def summary_text(s: dict) -> str:
@@ -777,8 +543,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     print_result(res)
     if not res.ok:
         return 1
-    import importer
-    if res.models and not any(importer.same_model(args.model, m) for m in res.models):
+    if res.models and not any(common.same_model(args.model, m) for m in res.models):
         print(f"error: --model is {args.model!r} but the trajectories ran {', '.join(sorted(res.models))}", file=sys.stderr)
         return 1
     fmt = runs[0]["format"]
@@ -842,7 +607,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.from_openhands:
         tasks = all_tasks()
         for k, path in enumerate(args.from_openhands, 1):
-            n = import_openhands(path, args.runs / f"attempt-{k}", tasks)
+            n = oh.import_output(path, args.runs / f"attempt-{k}", tasks)
             print(f"{path}: imported {n} of {len(tasks)} runs as attempt {k}")
     elif args.openhands:
         if args.llm_config is None:

@@ -263,7 +263,8 @@ class EvaluateTests(unittest.TestCase):
         (stub / "run_evaluation.py").write_text(STUB_HARNESS, encoding="utf-8")
         sys.path.insert(0, str(self.tmp / "stub"))
         self.env = {**__import__("os").environ, "PYTHONPATH": str(self.tmp / "stub")}
-        self.patches = [mock.patch.object(submit, "ensure_docker", lambda: None),
+        import common
+        self.patches = [mock.patch.object(common, "ensure_docker", lambda: None),
                         mock.patch.object(submit, "all_tasks", lambda: sorted(TASKS))]
         for p in self.patches:
             p.start()

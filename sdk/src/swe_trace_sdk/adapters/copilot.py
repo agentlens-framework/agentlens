@@ -76,17 +76,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from .._generator_openhands import _OH_CONDA_SETUP as _CONDA_SETUP
 from ..models import LogEntry, Trace
 from .base import Document, TrajectoryAdapter
 from .builder import build_trace
+from .conventions import CANONICAL_WORKSPACE, CONDA_SETUP, WORKSPACE_LINK, WORKSPACE_LINK_IN_COMMAND
 from .patches import parse_patch
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["CopilotAdapter", "read_events"]
 
-CANONICAL_WORKSPACE = "/testbed"
 _MAX_TEXT = 2000
 _EVENT_NAMESPACES = (
     "session.",
@@ -267,13 +266,6 @@ def _within(path: str, root: str) -> Optional[str]:
     return None
 
 
-# SWE-bench harnesses: the repository is at /testbed, and the current OpenHands harness (whose prompt
-# the runs share) names it /workspace/<repo>; where both exist, one links to the other. As the OpenHands
-# reader does, /workspace/<repo> is read as the repository when the session's repository is /testbed.
-_SWEBENCH_LINK = re.compile(r"^/workspace/[A-Za-z0-9_.-]+(?=/|$)")
-_SWEBENCH_LINK_IN_COMMAND = re.compile(r"(?<![\w.\-/\\~])/workspace/[A-Za-z0-9_.-]+(?=[/\\\s'\";&|)`:]|$)")
-
-
 @dataclass(frozen=True)
 class _Workspace:
     """The repository root and working directory in effect for one tool call.
@@ -321,7 +313,7 @@ class _Workspace:
             p = posixpath.join(_clean(base), p)
         p = _clean(p)
         if self._swebench():
-            m = _SWEBENCH_LINK.match(p)
+            m = WORKSPACE_LINK.match(p)
             if m:
                 p = CANONICAL_WORKSPACE + p[m.end() :]
         for r in self._aliases():
@@ -340,9 +332,9 @@ class _Workspace:
         """
         if not isinstance(cmd, str):
             return cmd
-        cmd = _CONDA_SETUP.sub("", cmd)
+        cmd = CONDA_SETUP.sub("", cmd)
         if self._swebench():
-            cmd = _SWEBENCH_LINK_IN_COMMAND.sub(CANONICAL_WORKSPACE, cmd)
+            cmd = WORKSPACE_LINK_IN_COMMAND.sub(CANONICAL_WORKSPACE, cmd)
         for r in self._aliases():
             if r == CANONICAL_WORKSPACE:
                 continue

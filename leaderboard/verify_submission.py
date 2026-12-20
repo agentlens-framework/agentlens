@@ -43,6 +43,7 @@ from pathlib import Path, PurePosixPath
 import protocol
 import score_submission as sc
 import submit
+from benchmarks import CURRENT as bench
 
 HERE = Path(__file__).resolve().parent
 SUBMISSIONS_PREFIX = "leaderboard/submissions/"
@@ -50,7 +51,7 @@ ALLOWED_FILES = {"metadata.json", "scores.csv", "README.md"}
 REQUIRED_META = ("name", "model", "agent", "format", "trajectories_url", "trajectories_sha256", "reference_version")
 MAX_MEMBERS = 10_000
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-SWEBENCH_VERSION = "5.0.2"    # pinned, so a submission's results do not depend on when it was checked
+SWEBENCH_VERSION = bench.HARNESS_VERSION    # pinned in CI, so a submission's results do not depend on when it was checked
 
 
 class Failed(Exception):
@@ -326,7 +327,7 @@ def plan(sub: Path, out: Path, archive: Path | None, max_mb: int) -> list[str]:
 
 
 def _run_harness(task: str, patch: str, work: Path, run_id: str) -> bool:
-    """Whether the patch resolves the task under the official SWE-bench Verified harness."""
+    """Whether the patch resolves the task under the benchmark's official harness."""
     import subprocess
 
     if not patch.strip():
@@ -335,13 +336,11 @@ def _run_harness(task: str, patch: str, work: Path, run_id: str) -> bool:
     preds = work / f"{run_id}.jsonl"
     preds.write_text(json.dumps({"instance_id": task, "model_name_or_path": run_id, "model_patch": patch}) + "\n",
                      encoding="utf-8")
-    subprocess.run([sys.executable, "-m", "swebench.harness.run_evaluation", "--dataset_name", submit.SWEBENCH_DATASET,
-                    "--predictions_path", str(preds.resolve()), "--instance_ids", task, "--run_id", run_id,
-                    "--max_workers", "1", "--report_dir", str(work.resolve())], check=True, cwd=work)
-    reports = [p for p in work.glob(f"*.{run_id}.json") if submit.read_report(p) is not None]
-    if not reports:
+    subprocess.run(bench.harness_command(preds, [task], run_id, workers=1), check=True, cwd=work)
+    report = bench.find_report(work, run_id)
+    if report is None:
         raise Failed(f"the SWE-bench harness wrote no report for {task} ({run_id})")
-    return task in submit.read_report(reports[0])
+    return task in bench.read_report(report)
 
 
 def evaluate_task(archive_dir: Path, task: str, out: Path, work: Path) -> dict:

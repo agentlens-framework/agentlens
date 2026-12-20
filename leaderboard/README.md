@@ -236,6 +236,11 @@ All scripts run from the repository root.
 | Rebuild the leaderboard page (every version, baselines and `submissions/`) | `python leaderboard/build.py` | standard library |
 | Run the tests | `python -m unittest discover -s leaderboard/tests` | SDK |
 
+**Code layout.** `submit.py` and `verify_submission.py` hold the commands. Each benchmark is a module in
+[`benchmarks/`](benchmarks) (tasks and grading), and each harness is a module in [`harnesses/`](harnesses)
+(reading its exports, its own checks, and the OpenHands runner). [`docs/EXTENDING.md`](../docs/EXTENDING.md)
+lists the files to add for another harness or benchmark.
+
 **Releasing a new version:**
 1. Add its scoring rule to `scoring.py`.
 2. Add an entry to the top of `versions.json`, and set `"current"` to it. The entry holds:
