@@ -78,6 +78,7 @@ _ACTION_TO_TOOL: Dict[Tuple[str, Optional[str]], Optional[str]] = {
     ("recall", None):           None,
     ("condensation", None):     None,
     ("task_tracking", None):    None,   # GPT-4.1 task-management feature
+    ("invoke_skill", None):     None,   # loads a skill's instructions; no code operation
     ("browse_interactive", None): None, # Browser interaction (not a code tool)
 }
 
