@@ -1,0 +1,21 @@
+{
+  "name": "Claude Opus 5.5",
+  "model": "claude-opus-5.5",
+  "agent": "OpenHands",
+  "org": "Anthropic",
+  "trajectories_url": "https://github.com/abadawi591/agentlens-trajectories/releases/download/agentlens-claude-opus-5.5/claude-opus-5.5-trajectories.tar.gz",
+  "format": "openhands",
+  "reference_version": "v1",
+  "leaderboard_version": "v1.1",
+  "date": "2026-12-23",
+  "trajectories_sha256": "c222597bab16c47619a48a400ac8a12e1745dad369aaf48d3b87071c1fb0f543",
+  "evaluation_logs_url": "",
+  "runs": 235,
+  "run": {
+    "harness": "OpenHands",
+    "model": "claude-opus-5.5",
+    "source": "imported",
+    "harness_version": "openhands-benchmarks-07f0e16",
+    "max_iterations": 100
+  }
+}
