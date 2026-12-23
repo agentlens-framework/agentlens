@@ -58,7 +58,8 @@ Each version is a [GitHub release](https://github.com/agentlens-framework/agentl
 
 | Version | Contents |
 |---|---|
-| [v1.1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.3) (latest) | Submission tools: importing runs you already have (Copilot CLI and OpenHands exports), CI evaluating every patch itself with stricter integrity checks, and submissions merging by themselves once a maintainer approves; scores are those of v1.1 |
+| [v1.2](https://github.com/agentlens-framework/agentlens/releases/tag/v1.2) (latest) | Leaderboard version 1.2: terminal steps compared action by action, however an agent groups its commands, and commands compared by what they run; submissions on the leaderboard scored under it |
+| [v1.1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.3) | Submission tools: importing runs you already have (Copilot CLI and OpenHands exports), CI evaluating every patch itself with stricter integrity checks, and submissions merging by themselves once a maintainer approves; scores are those of v1.1 |
 | [v1.1.2](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.2) | Submission tools: runs from the current OpenHands harness, retrying runs that did not finish, and evaluating runs added later; scores are those of v1.1 |
 | [v1.1.1](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.1) | Submission tools: a quick smoke test on a few tasks, testing the flow on your own fork, and CI checks; scores are those of v1.1 |
 | [v1.1](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1) | Leaderboard version 1.1: length-robust reference match with edit location, ranked by clean pass rate, automated submissions, and a step-by-step guide to the scoring |

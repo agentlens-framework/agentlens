@@ -1,4 +1,4 @@
-# AgentLens-Bench leaderboard · Version 1.1
+# AgentLens-Bench leaderboard · Version 1.2
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 47 tasks from **SWE-bench Verified** by **clean pass rate**: the share of all runs that pass and are not Lucky, i.e. that solve the task through a sound process. Next to it are the pass rate, the **process quality** (the average quality, 0–100, of each agent's passing runs with every task counting equally, comparing them with known-good runs of the same task), the share of Ideal, Solid and Lucky passes, and the share of **Unlucky fails** (failing runs that score in the Ideal band). Each earlier version keeps its own page, linked from the leaderboard's Versions panel; [`CHANGELOG.md`](CHANGELOG.md) lists what each version changed.
 
@@ -87,7 +87,7 @@ OpenHands, attempt 1 of 5: 47 tasks (max 100 steps each) ...
   ...
 attempt-1: evaluating 47 patches with the SWE-bench Verified harness
   ...
-AgentLens leaderboard, Version 1.1 · 235 runs on 47 tasks · clean pass rate 55.7% · pass rate 61.7% · quality 67.2 · Lucky 9.8% · Unlucky fail 3.1%
+AgentLens leaderboard, Version 1.2 · 235 runs on 47 tasks · clean pass rate 55.6% · pass rate 83.0% · quality 62.7 · Lucky 33.0% · Unlucky fail 0.0%
 ```
 
 Everything is kept under `runs/`:
@@ -197,7 +197,12 @@ Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five pas
 - **Draws:** every run is scored under five fixed draws (seeds 42, 1, 2, 3, 4), and the leaderboard averages them.
 - **Where the rules are:** the donor lists for every draw, task and model are in [`references/v1.json`](references/v1.json); `protocol.py` defines the rules.
 
-**Version 1.1** ([`scoring.py`](scoring.py)): quality = 0.75 × reference match + 0.25 × edit location. Neither part includes the outcome.
+**Version 1.2** ([`scoring.py`](scoring.py)): quality = 0.75 × reference match + 0.25 × edit location. Neither part includes the outcome.
+- **Steps:** each tool call is a step, and each command of a terminal call that runs several is a step of its own, for the scored run and the reference runs alike ([`commands.py`](commands.py)).
+  - A terminal call that runs several commands (joined with `&&`, `;` or line breaks) is one step per command. Each keeps its part of the output where the agent printed a header between them.
+  - Changing directory, environment setup and printed headers are not steps. A loop, `if` block, pipeline or heredoc is one step.
+  - An interpreter given by path or variable counts as `python`, without environment variables or wrappers such as `timeout` in front.
+  - A command that only shows one repository file (`cat`, `sed -n`, `head`, `tail`) is a file read.
 - **Reference match:** the AgentLens score without its outcome term, against the consensus core of the reference PTA, i.e. the steps that at least two of the (up to five) reference runs take. A step counts only if the runs took semantically equivalent steps (AgentLens' state equivalence, ignoring shell prefixes such as `cd`), and paths end where at least two runs end (where no path does, where any reference run ends). The run is compared with one path through the core: among the paths through the most intent stages, the one it matches best.
 - **Edit location** ([`edits.py`](edits.py)): how much of the closest **footprint** the run also changed, where a footprint is the set of functions one reference run changed.
   - Each function in the footprint counts 1 if the run edited it, 0.75 if the run edited a function that calls it or is called by it, and 0.5 for the same file.
@@ -206,13 +211,13 @@ Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five pas
   - Only reference runs are used, so no official solution is needed.
   - A run with no detected edit (or a task where no reference run made a detected edit) is scored on the reference match alone.
 
-Tiers: a passing run is **Ideal** at 78 and above, **Lucky** below 58, and **Solid** otherwise. A failing run is an **Unlucky fail** at 78 and above (it went about the fix well and still failed), **Partial-fail** from 57 to 78, and **Off-track** otherwise. Each tier is counted per draw and averaged.
+Tiers: a passing run is **Ideal** at 79 and above, **Lucky** below 61, and **Solid** otherwise. A failing run is an **Unlucky fail** at 79 and above (it went about the fix well and still failed), **Partial-fail** from 58 to 79, and **Off-track** otherwise. Each tier is counted per draw and averaged.
 
 **Ranking:** the table is ordered by **clean pass rate**, the share of runs that pass and are not Lucky (per draw, averaged), shown with a 95% interval for re-running the same tasks.
 
 **Every task counts equally.** Each task has weight 1 in every percentage, shared by its runs, and a task a model has no runs on counts as one failed run. The baseline models have 1 to 6 runs per task (GPT-4o and GPT-4.1 each have no runs on one task); a submission must have **exactly 5 runs of every task** (`submit.py run` makes 5 attempts by default, and `check`/`publish` refuse any other count).
 
-[`CHANGELOG.md`](CHANGELOG.md) describes version 1, which pools all runs and is ordered by quality.
+[`CHANGELOG.md`](CHANGELOG.md) describes the earlier versions: version 1.1, which compares each tool call as one step, and version 1, which pools all runs and is ordered by quality.
 
 ## For maintainers
 
@@ -221,7 +226,9 @@ All scripts run from the repository root.
 | Step | Command | Needs |
 |---|---|---|
 | Regenerate donor lists | `python leaderboard/build_references.py` | standard library |
-| Score the baseline runs under a version (about a minute with 8 workers) | `python leaderboard/score.py [--version v1.1] --workers 8` | SDK |
+| Score the baseline runs under a version (a few minutes with 8 workers) | `python leaderboard/score.py [--version v1.2] --workers 8` | SDK |
+| Score the submissions on the leaderboard under a new version, from their archives | `python leaderboard/rescore_submissions.py --version v1.2` | SDK |
+| Compare a new version with the previous one (length bias, pass/fail AUC, model order, share-matched tier cutoffs) | `python leaderboard/compare_versions.py v1.1 v1.2` | standard library |
 | Summarise the reference graphs for the page | `python leaderboard/summarize_references.py` | SDK |
 | Snapshot the edited source files at each task's base commit (once; needs network) | `python leaderboard/fetch_sources.py` | standard library |
 | Rebuild the leaderboard page (every version, baselines and `submissions/`) | `python leaderboard/build.py` | standard library |
@@ -234,7 +241,7 @@ All scripts run from the repository root.
    - `default_sort` (`clean_pass` or `quality`), `unlucky_fail` (show the Unlucky fail tier and column) and `lede` (the page's subtitle)
    - `method`: the scoring sentence shown on its page
    - `changes`: what it changes, shown on earlier versions' pages
-3. Score the baselines with `score.py --version <id>`.
+3. Score the baselines with `score.py --version <id>`, and the submissions with `rescore_submissions.py --version <id>`.
 4. Add its entry to `CHANGELOG.md`.
 5. Run `build.py`.
 
