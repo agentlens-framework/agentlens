@@ -1,0 +1,21 @@
+{
+  "name": "GPT-6.2 Sol",
+  "model": "gpt-6.2-sol",
+  "agent": "OpenHands",
+  "org": "OpenAI",
+  "trajectories_url": "https://github.com/abadawi591/agentlens-trajectories/releases/download/agentlens-gpt-6.2-sol/gpt-6.2-sol-trajectories.tar.gz",
+  "format": "openhands",
+  "reference_version": "v1",
+  "leaderboard_version": "v1.1",
+  "date": "2026-12-23",
+  "trajectories_sha256": "4d970bc92dc9403afb2ccb85830b7e9177def0c1c4c6aacf697787aacf578e07",
+  "evaluation_logs_url": "",
+  "runs": 235,
+  "run": {
+    "harness": "OpenHands",
+    "model": "gpt-6.2-sol",
+    "source": "imported",
+    "harness_version": "openhands-benchmarks-07f0e16",
+    "max_iterations": 100
+  }
+}
