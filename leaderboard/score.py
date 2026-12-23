@@ -72,7 +72,7 @@ def score_unit(unit: tuple[str, str, str, dict, list[dict]]) -> list[dict]:
             "k": len(donors),
             "fallback": fallback,
         }
-        if version == "v1.1":
+        if version != "v1":   # v1.1 and later: the reference and location parts
             row.update({"reference_score": parts["reference"],
                         "location_score": "" if parts["location"] is None else parts["location"],
                         "core_fallback": ref.info.get("fallback", "")})

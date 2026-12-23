@@ -1,6 +1,30 @@
 {
-  "current": "v1.1",
+  "current": "v1.2",
   "versions": [
+    {
+      "id": "v1.2",
+      "label": "Version 1.2",
+      "references": "references/v1.json",
+      "scores": "results/v1.2_scores.csv",
+      "thresholds": {
+        "ideal_min": 79,
+        "lucky_max": 61,
+        "partial_fail_min": 58
+      },
+      "default_sort": "clean_pass",
+      "unlucky_fail": true,
+      "task_weighted": true,
+      "lede": "Coding agents on 47 tasks from <strong>SWE-bench Verified</strong>, ranked by how often they solve them through a sound process, not by pass rate alone.",
+      "score_label": "Quality",
+      "quality_note": "Average quality (0–100) of the model's passing runs, with every task counting equally, and a 95% confidence interval. It compares each run with the task's known-good runs: 75% from how closely it follows the steps they share, and 25% from whether it changed the code one of them changed. The outcome is not included.",
+      "method": "A run's quality compares it with the task's known-good runs, without the outcome: 75% from how closely it follows the steps that at least two of the (up to five) reference runs take, and 25% from how much of the closest known-good fix it contains (the functions one reference run changed). Each command of a terminal call is one step, however the agent grouped its commands into calls. The outcome is the pass rate.",
+      "changes": [
+        "<strong>Terminal steps compared action by action.</strong> A terminal call that runs several commands (joined with <code>&amp;&amp;</code>, <code>;</code> or line breaks) counts as one step per command, for the scored run and the reference runs alike, so how an agent groups its commands into tool calls does not change which steps match. Each command keeps its part of the output where the agent printed a header between them. Changing directory, environment setup and printed headers are not steps, and a whole loop, <code>if</code> block, pipeline or heredoc is one step.",
+        "<strong>Commands compared by what they run.</strong> An interpreter given by path or variable (<code>/opt/miniconda3/envs/testbed/bin/python</code>, <code>\"$CONDA_PREFIX/bin/python\"</code>) counts as <code>python</code>, and environment variables and wrappers such as <code>timeout</code> in front are ignored. A command that only shows one repository file (<code>cat</code>, <code>sed -n</code>, <code>head</code>, <code>tail</code>) is a file read, like the editor's view of it.",
+        "<strong>Tier cutoffs</strong> keep the baseline models' tier shares of version 1.1: Ideal at 79 and above, Lucky below 61, and Partial-fail from 58. Within a task the score does not depend on run length (rank correlation −0.06), passing and failing runs separate as well as before (within-task AUC 0.79), and the baseline models keep their order.",
+        "<strong>Submissions on the leaderboard are scored under version 1.2</strong> from their published archives, with the pass/fail CI verified."
+      ]
+    },
     {
       "id": "v1.1",
       "label": "Version 1.1",

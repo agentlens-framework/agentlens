@@ -2,7 +2,18 @@
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) shows the current version. Each earlier version keeps its own page, linked from the leaderboard's Versions panel, which also lists the changes made since. Versions are listed in [`versions.json`](versions.json), and [`scoring.py`](scoring.py) defines how each one scores a run.
 
-## Version 1.1.3 (current)
+## Version 1.2 (current)
+
+- **Terminal steps compared action by action** ([`commands.py`](commands.py), `scoring.terminal_actions`). A terminal call that runs several commands, joined with `&&`, `;` or line breaks, counts as one step per command, for the scored run and the reference runs alike. How an agent groups its commands into tool calls does not change which steps match.
+  - Each command keeps its part of the output where the agent printed a header between them; otherwise the output goes with the last command.
+  - Changing directory, environment setup (`source`, `export`, `conda activate`, variable assignments) and printed headers are not steps.
+  - A whole loop, `if` block, pipeline or heredoc is one step.
+- **Commands compared by what they run.** An interpreter given by path or variable (`/opt/miniconda3/envs/testbed/bin/python`, `"$CONDA_PREFIX/bin/python"`) counts as `python`, and environment variables and wrappers such as `timeout` in front are ignored. A command that only shows one repository file (`cat`, `sed -n`, `head`, `tail`) is a file read, like the editor's view of it. The shell's working directory is followed, so a relative path names the right file.
+- **Tier cutoffs** keep the baseline models' tier shares of version 1.1: Ideal at 79 and above, Lucky below 61, and Partial-fail from 58.
+- **What stays the same.** Within a task the score does not depend on run length (rank correlation −0.06). Passing and failing runs separate as well as before (within-task AUC 0.79). The baseline models keep their order. Edit location is unchanged.
+- **Submissions on the leaderboard are scored under version 1.2** from their published archives, after the same checks CI runs, with the pass/fail CI verified when they were merged ([`rescore_submissions.py`](rescore_submissions.py)). [`compare_versions.py`](compare_versions.py) reproduces the numbers above. New submissions record `leaderboard_version` 1.2.
+
+## Version 1.1.3
 
 Submission tools only; leaderboard scores, rankings and the scoring rule are those of version 1.1, and submissions record `leaderboard_version` 1.1.
 

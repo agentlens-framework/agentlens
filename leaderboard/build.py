@@ -5,8 +5,10 @@ version gets its own page, website/leaderboard-<id>.html, built from the same
 template with that version's table, scoring method, and the changes made since.
 A "Versions" side panel links them all. For each version: baseline scores come from
 the version's scores file (written by score.py), and submitted agents from
-leaderboard/submissions/<name>/ (metadata.json + scores.csv, written by
-submit.py) whose leaderboard_version matches. Quality and tier shares are
+leaderboard/submissions/<name>/: metadata.json and scores.csv (written by
+submit.py) when its leaderboard_version is the version's, or scores-<id>.csv
+(written by rescore_submissions.py from the submission's archive) for a version
+released after it was submitted. Quality and tier shares are
 computed per draw, then averaged over draws, with the version's tier
 thresholds. Waste statistics are available for baseline runs only.
 Uses only the standard library so it can run in CI without extra dependencies.
@@ -261,9 +263,15 @@ def collect_entries(version: dict | None = None, submissions_dir: Path = SUBMISS
 
     for sub in sorted(p for p in submissions_dir.glob("*") if (p / "scores.csv").exists()):
         meta = json.loads((sub / "metadata.json").read_text(encoding="utf-8"))
-        if meta.get("leaderboard_version", "v1") != version["id"]:
+        # scored under the version it was submitted for (scores.csv), or under a later one (scores-<id>.csv,
+        # written by rescore_submissions.py from the submission's archive)
+        if meta.get("leaderboard_version", "v1") == version["id"]:
+            sub_scores = sub / "scores.csv"
+        elif (sub / f"scores-{version['id']}.csv").exists():
+            sub_scores = sub / f"scores-{version['id']}.csv"
+        else:
             continue
-        entries.append(build_entry(f"sub-{sub.name}", _read_csv(sub / "scores.csv"), {**meta, "source": "submission"},
+        entries.append(build_entry(f"sub-{sub.name}", _read_csv(sub_scores), {**meta, "source": "submission"},
                                    annotations, th, uf, all_tasks))
 
     qs_rank = _rank({e["id"]: e["quality"] for e in entries})

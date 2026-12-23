@@ -119,7 +119,7 @@ def _score_unit(unit: tuple) -> list[dict]:
                 "draw": draw if label is None else f"{draw}/{label}",
                 "quality_score": int(parts["quality"]) if version == "v1" else parts["quality"],
             }
-            if version == "v1.1":
+            if version != "v1":   # v1.1 and later: the reference and location parts
                 row.update({"reference_score": parts["reference"],
                             "location_score": "" if parts["location"] is None else parts["location"]})
             out.append(row)

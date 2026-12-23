@@ -27,6 +27,20 @@ Both versions match a run against reference PTAs built from the same donor runs
                          route it took. A run with no detected edit is scored on
                          the reference alone.
 
+  v1.2   as v1.1, with terminal steps compared action by action, for the reference
+         runs and the scored run alike (terminal_actions, commands.py):
+         a command that runs several actions ("sed -n 1,80p a.py && grep -n x
+         b.py && pytest") becomes one step per action, each with its part of
+         the output where the agent printed a header between them; setup
+         (cd, source, export, conda activate, variable assignments) and
+         printed headers are not steps; an interpreter given by path or
+         variable ("$CONDA_PREFIX/bin/python", /opt/.../python3.9, $PY) is
+         written as python, without environment assignments or wrappers
+         such as timeout in front; and a command that only shows one
+         repository file (cat, sed -n, head, tail) is a read_file step. How
+         an agent groups its commands into tool calls, and how it spells
+         the interpreter, then no longer changes which steps match.
+
 Usage:
     reference = build_reference(version, donor_traces, task)
     parts = score_parts(version, candidate, reference, passed)   # {"quality", "reference", "location"}
@@ -39,12 +53,16 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from swe_trace_sdk import match, trace as trace_api
+from swe_trace_sdk._generator import TraceGenerator
 from swe_trace_sdk.equivalence import StateEquivalence
-from swe_trace_sdk.models import Trace, Transition
+from swe_trace_sdk.intent import label_trace_intents
+from swe_trace_sdk.models import LogEntry, Trace, Transition
 
+import commands
 import edits
 
-VERSIONS = ("v1", "v1.1")
+VERSIONS = ("v1", "v1.1", "v1.2")
+CORE_VERSIONS = ("v1.1", "v1.2")       # matched against a consensus core, with edit location
 CORE_MIN_DONORS = 2
 CORE_MAX_PATHS = 200
 LOCATION_WEIGHT = 0.25
@@ -98,6 +116,118 @@ def normalize_terminal_labels(tr: Trace) -> Trace:
             s2.resulting_state = "terminal:" + re.sub(r"^python[\d.]*$", "python", stripped.split()[0].lower())
         out.states[sid] = s2
     return out
+
+
+# ── Terminal steps as actions (v1.2) ──────────────────────────────────────
+
+def _split_output(output, headers: list[str]) -> list:
+    """The output of a command split between its actions at the headers printed before actions 2, 3, ...;
+    when they cannot all be found in order, the whole output goes with the last action."""
+    outputs: list = [""] * len(headers)
+    text = output if isinstance(output, str) else None
+    if text is not None and all(headers[1:]):
+        starts, pos = [0], 0
+        for prev, h in zip(headers, headers[1:]):
+            k = text.find(h, pos + len(prev))       # each header after the one before it
+            if k < 0:
+                break
+            starts.append(k)
+            pos = k
+        else:
+            return [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
+    outputs[-1] = output
+    return outputs
+
+
+def _command_actions(command: str, output, shell: commands.Shell) -> list[tuple[str, dict, object]]:
+    """[(tool, args, output)] for one terminal command, following cd in shell."""
+    segments = commands.split_command(command)
+    if segments is None:                 # a command that cannot be parsed stays one step
+        return [("run_in_terminal", {"command": commands.normalize(command)}, output)]
+    actions, headers, pending = [], [], ""
+    for seg in segments:
+        if commands.is_setup(seg):
+            shell.cd(seg)
+            continue
+        if commands.is_header(seg):
+            pending = commands.header_text(seg)
+            continue
+        action = commands.normalize(commands.assignment_command(seg) or seg)
+        view = commands.file_view(action, shell.cwd)
+        actions.append(("read_file", view) if view else ("run_in_terminal", {"command": action}))
+        headers.append(pending)
+        pending = ""
+    if not actions:
+        return []
+    return [(tool, args, out) for (tool, args), out in zip(actions, _split_output(output, headers))]
+
+
+def terminal_actions(tr: Trace) -> Trace:
+    """Copy of a trace in which every terminal step is one action (see the v1.2 rules in the module docstring).
+
+    The shell's working directory is followed across steps, as a terminal session keeps it, so that a file
+    shown with a relative path is the right repository file. Intent stages are labelled again. A trace whose
+    terminal steps are all single, normalized actions is returned unchanged.
+    """
+    states = sorted((s for s in tr.states.values() if s.log_entry), key=lambda s: s.step)
+    shell = commands.Shell()
+    plan, changed = [], False
+    for s in states:
+        e = s.log_entry
+        args = e.args or {}
+        command = args.get("command") or ""
+        if e.tool != "run_in_terminal" or e.kind != "toolCall" or not command.strip() or args.get("is_input"):
+            plan.append((s, None))
+            continue
+        actions = _command_actions(command, e.response, shell)
+        same = len(actions) == 1 and actions[0][0] == "run_in_terminal" and actions[0][1]["command"] == command.strip()
+        plan.append((s, None if same else actions))
+        changed |= not same
+    if not changed:
+        return tr
+    gen = TraceGenerator()
+    out = Trace(metadata={k: v for k, v in tr.metadata.items() if k != "real_terminal_ids"})
+    init = tr.states.get(tr.initial_state)
+    prev = trace_api._copy_state(init, init.state_id) if init else gen._make_initial_state()
+    prev.step = 0
+    out.add_state(prev)
+    out.initial_state = prev.state_id
+    step = 0
+    for s, actions in plan:
+        e = s.log_entry
+        if actions is None:
+            items = [(s, None)]
+        else:
+            items = [(None, LogEntry(id=f"{e.id}#{k}", kind=e.kind, raw_data=e.raw_data, index=e.index, tool=tool,
+                                     args=dict(args),
+                                     response=output))
+                     for k, (tool, args, output) in enumerate(actions)]
+        for orig, entry in items:
+            step += 1
+            if orig is not None:
+                new = trace_api._copy_state(orig, orig.state_id)
+            else:
+                new = gen._state_from_entry(entry, prev, False)
+                new.state_id = f"{s.state_id}.{entry.id.rsplit('#', 1)[1]}"
+                new.metadata = {**{k: v for k, v in (s.metadata or {}).items() if k != "is_terminal"}, **(new.metadata or {})}
+            new.step = step
+            new.metadata = {k: v for k, v in (new.metadata or {}).items() if k != "is_terminal"}
+            out.add_state(new)
+            out.add_transition(Transition(f"t{step:05d}", prev.state_id, new.state_id,
+                                          (new.log_entry.tool or new.log_entry.kind) if new.log_entry else "unknown_tool",
+                                          {}, step))
+            prev = new
+    if step == 0:
+        return tr                                    # nothing but setup: keep the trace as it is
+    prev.metadata["is_terminal"] = True
+    label_trace_intents(out)
+    return out
+
+
+def _prepare(version: str, tr: Trace) -> Trace:
+    """A trace as the version compares it: terminal labels by their first real command, and from v1.2 one
+    terminal action per step."""
+    return normalize_terminal_labels(terminal_actions(tr) if version == "v1.2" else tr)
 
 
 def merge_donors(donors: list[Trace]) -> Trace:
@@ -189,8 +319,8 @@ def trace_states(tr: Trace) -> list[dict]:
 def build_reference(version: str, donors: list[Trace], task: str | None = None) -> Reference:
     if version == "v1":
         return Reference(merged=merge_donors(donors))
-    if version == "v1.1":
-        normalized = {f"d{i}": normalize_terminal_labels(d) for i, d in enumerate(donors)}
+    if version in CORE_VERSIONS:
+        normalized = {f"d{i}": _prepare(version, d) for i, d in enumerate(donors)}
         merged = trace_api.merge([tag_donor(d, tag) for tag, d in normalized.items()], use_llm=False)
         core, info = core_reference(merged, normalized)
         footprints = [edits.edit_loci(trace_states(d), task) for d in donors]
@@ -202,12 +332,12 @@ def build_reference(version: str, donors: list[Trace], task: str | None = None) 
 
 def reference_score(version: str, candidate: Trace, ref: Reference, passed: bool) -> float:
     """v1: the AgentLens quality score (integer, with its outcome term).
-    v1.1: the outcome-free AgentLens score against the consensus core (one decimal)."""
+    v1.1 and v1.2: the outcome-free AgentLens score against the consensus core (one decimal)."""
     if version == "v1":
         result = match.run(candidate, ref.merged, use_llm=False)
         return float(match.quality_assessment(result, candidate, ref.merged, passed=passed).quality_score)
-    if version == "v1.1":
-        m = match.run(normalize_terminal_labels(candidate), ref.core, use_llm=False, max_paths=CORE_MAX_PATHS).metrics
+    if version in CORE_VERSIONS:
+        m = match.run(_prepare(version, candidate), ref.core, use_llm=False, max_paths=CORE_MAX_PATHS).metrics
         free = (0.25 * m.coverage_percent + 25 * m.coherence_score + 18 * m.stage_completeness
                 + 12 * m.workflow_similarity + 0.10 * m.f1_score) / 0.9
         return round(max(0.0, min(100.0, free)), 1)
@@ -215,7 +345,7 @@ def reference_score(version: str, candidate: Trace, ref: Reference, passed: bool
 
 
 def score_parts(version: str, candidate: Trace, ref: Reference, passed: bool) -> dict:
-    """The score of one run: {"quality"} for v1; {"quality", "reference", "location"} for v1.1."""
+    """The score of one run: {"quality"} for v1; {"quality", "reference", "location"} from v1.1."""
     reference = reference_score(version, candidate, ref, passed)
     if version == "v1":
         return {"quality": reference}
