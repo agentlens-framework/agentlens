@@ -61,8 +61,8 @@ from swe_trace_sdk.models import LogEntry, Trace, Transition
 import commands
 import edits
 
-VERSIONS = ("v1", "v1.1", "v1.2")
-CORE_VERSIONS = ("v1.1", "v1.2")       # matched against a consensus core, with edit location
+VERSIONS = ("v1", "v1.1", "v1.2", "v1.3")
+CORE_VERSIONS = ("v1.1", "v1.2", "v1.3")       # matched against a consensus core, with edit location
 CORE_MIN_DONORS = 2
 CORE_MAX_PATHS = 200
 LOCATION_WEIGHT = 0.25
@@ -139,8 +139,35 @@ def _split_output(output, headers: list[str]) -> list:
     return outputs
 
 
-def _command_actions(command: str, output, shell: commands.Shell) -> list[tuple[str, dict, object]]:
-    """[(tool, args, output)] for one terminal command, following cd in shell."""
+_WHOLE_WRITE = re.compile(r"(?<!>)>(?![>&])\s*[\"']?([^\s\"';&|<>]+)")
+
+
+def _shell_edits(action: str, shell: commands.Shell) -> list[tuple[str, dict]]:
+    """(tool, args) edit steps for an action that writes repository source files (draft v1.3), else []: one per
+    file that edits.shell_writes finds. A literal `sed -i 's/old/new/'` keeps its old and new text, and a file
+    written whole by a single `>` redirect (`cat > f <<EOF`) is a file creation."""
+    files = sorted(f for f in edits.shell_writes(action) if f != "<patch>")
+    if not files:
+        return []
+    sub = commands.sed_substitution(action)
+    whole = {edits.norm(m.group(1)) for m in _WHOLE_WRITE.finditer(action)}
+    out = []
+    for f in files:
+        rel = f if f"/testbed/{f}" in action else (commands.resolve(f, shell.cwd) or f)
+        args: dict = {"filePath": "/" + rel}
+        if sub and len(files) == 1:
+            args.update(oldString=sub[1], newString=sub[2])
+            out.append(("replace_string_in_file", args))
+        elif f in whole:
+            out.append(("create_file", args))
+        else:
+            out.append(("replace_string_in_file", args))
+    return out
+
+
+def _command_actions(command: str, output, shell: commands.Shell, shell_edits: bool = False) -> list[tuple[str, dict, object]]:
+    """[(tool, args, output)] for one terminal command, following cd in shell; with shell_edits (draft v1.3), an
+    action that writes repository source files becomes edit steps."""
     segments = commands.split_command(command)
     if segments is None:                 # a command that cannot be parsed stays one step
         return [("run_in_terminal", {"command": commands.normalize(command)}, output)]
@@ -153,6 +180,13 @@ def _command_actions(command: str, output, shell: commands.Shell) -> list[tuple[
             pending = commands.header_text(seg)
             continue
         action = commands.normalize(commands.assignment_command(seg) or seg)
+        written = _shell_edits(action, shell) if shell_edits else []
+        if written:
+            for k, (tool, args) in enumerate(written):
+                actions.append((tool, args))
+                headers.append(pending if k == 0 else "")
+            pending = ""
+            continue
         view = commands.file_view(action, shell.cwd)
         actions.append(("read_file", view) if view else ("run_in_terminal", {"command": action}))
         headers.append(pending)
@@ -162,7 +196,7 @@ def _command_actions(command: str, output, shell: commands.Shell) -> list[tuple[
     return [(tool, args, out) for (tool, args), out in zip(actions, _split_output(output, headers))]
 
 
-def terminal_actions(tr: Trace) -> Trace:
+def terminal_actions(tr: Trace, shell_edits: bool = False) -> Trace:
     """Copy of a trace in which every terminal step is one action (see the v1.2 rules in the module docstring).
 
     The shell's working directory is followed across steps, as a terminal session keeps it, so that a file
@@ -179,7 +213,7 @@ def terminal_actions(tr: Trace) -> Trace:
         if e.tool != "run_in_terminal" or e.kind != "toolCall" or not command.strip() or args.get("is_input"):
             plan.append((s, None))
             continue
-        actions = _command_actions(command, e.response, shell)
+        actions = _command_actions(command, e.response, shell, shell_edits)
         same = len(actions) == 1 and actions[0][0] == "run_in_terminal" and actions[0][1]["command"] == command.strip()
         plan.append((s, None if same else actions))
         changed |= not same
@@ -224,9 +258,52 @@ def terminal_actions(tr: Trace) -> Trace:
     return out
 
 
+_EDIT_STEP_TOOLS = ("replace_string_in_file", "create_file", "multi_replace_string_in_file", "apply_patch")
+
+
+def restage(tr: Trace) -> Trace:
+    """Copy of a trace with intent stages set by the first source edit (draft v1.3).
+
+    Verification means checking a change, so before the run's first edit to a repository source file nothing is
+    verification: a baseline test run or a reproduction is exploration, and so is writing a scratch file. A run with
+    no detected source edit keeps its stages, since when its change happened is unknown. (Labelling every code run
+    after the first edit as verification was tried and left out: it reads iterating as going back a stage, so it
+    penalised longer runs.)
+    """
+    states = sorted((s for s in tr.states.values() if s.log_entry), key=lambda s: s.step)
+
+    def path(s) -> str:
+        return (s.log_entry.args or {}).get("filePath", "") or ""
+
+    def source_edit(s) -> bool:
+        return s.log_entry.tool in _EDIT_STEP_TOOLS and edits.is_source(path(s)) and not edits.is_test(path(s))
+
+    first = next((i for i, s in enumerate(states) if source_edit(s)), None)
+    if first is None:
+        return tr               # no detected source edit: when the change happened is unknown, so stages stay
+    new_stage = {}
+    for i, s in enumerate(states[:first]):
+        e = s.log_entry
+        scratch = e.tool in _EDIT_STEP_TOOLS and path(s) and not edits.is_source(path(s))
+        if s.intent_stage == "verification" or (scratch and s.intent_stage == "implementation"):
+            new_stage[s.state_id] = "exploration"
+    if not new_stage:
+        return tr
+    out = Trace(initial_state=tr.initial_state, metadata=dict(tr.metadata),
+                transitions=list(tr.transitions), branches=dict(tr.branches))
+    for sid, s in tr.states.items():
+        s2 = trace_api._copy_state(s, sid)
+        if sid in new_stage:
+            s2.intent_stage = new_stage[sid]
+        out.states[sid] = s2
+    return out
+
+
 def _prepare(version: str, tr: Trace) -> Trace:
-    """A trace as the version compares it: terminal labels by their first real command, and from v1.2 one
-    terminal action per step."""
+    """A trace as the version compares it: terminal labels by their first real command; from v1.2 one terminal
+    action per step; in draft v1.3 also shell edits as edit steps and stages set by the first source edit."""
+    if version == "v1.3":
+        return normalize_terminal_labels(restage(terminal_actions(tr, shell_edits=True)))
     return normalize_terminal_labels(terminal_actions(tr) if version == "v1.2" else tr)
 
 
