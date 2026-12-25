@@ -203,5 +203,44 @@ class TerminalActionsTests(unittest.TestCase):
         self.assertIs(scoring.terminal_actions(tr), tr)
 
 
+class DraftV13Tests(unittest.TestCase):
+    """Draft version 1.3: shell edits as edit steps, and no verification before the first source edit."""
+
+    def test_sed_substitution(self):
+        self.assertEqual(commands.sed_substitution("sed -i 's/^    if x:$/    if y and x:/' lib/a.py"),
+                         ("lib/a.py", "    if x:", "    if y and x:"))
+        self.assertEqual(commands.sed_substitution("sed -i.bak -e 's|foo\\.bar|baz|g' x.py"), ("x.py", "foo.bar", "baz"))
+        self.assertIsNone(commands.sed_substitution("sed -i 's/a.*b/c/' x.py"))
+        self.assertIsNone(commands.sed_substitution("sed -n '1,5p' x.py"))
+
+    def test_shell_edits_become_edit_steps(self):
+        import scoring
+        sh = commands.Shell()
+        self.assertEqual(scoring._shell_edits("sed -i 's/x/y/' lib/a.py", sh),
+                         [("replace_string_in_file", {"filePath": "/lib/a.py", "oldString": "x", "newString": "y"})])
+        self.assertEqual(scoring._shell_edits("cat > pkg/x.py <<'EOF'\nprint(1)\nEOF", sh),
+                         [("create_file", {"filePath": "/pkg/x.py"})])
+        self.assertEqual(scoring._shell_edits("echo 'x' >> pkg/m.py", sh),
+                         [("replace_string_in_file", {"filePath": "/pkg/m.py"})])
+        self.assertEqual(scoring._shell_edits("cat > /tmp/r.py <<'EOF'\nx\nEOF", sh), [])
+        self.assertEqual(scoring._shell_edits("grep -n x a.py > /tmp/out.txt", sh), [])
+
+    def test_no_verification_before_the_first_source_edit(self):
+        import scoring
+        tr = TerminalActionsTests.trace([
+            ("run_in_terminal", {"command": "python -m pytest -q tests/test_a.py"}, "1 failed"),
+            ("read_file", {"filePath": "/pkg/a.py"}, "text"),
+            ("replace_string_in_file", {"filePath": "/pkg/a.py", "oldString": "a", "newString": "b"},
+             "The file was edited successfully"),
+            ("run_in_terminal", {"command": "python -m pytest -q tests/test_a.py"}, "1 passed"),
+        ])
+        steps = TerminalActionsTests.steps(tr)
+        self.assertEqual(steps[0].intent_stage, "verification")
+        out = TerminalActionsTests.steps(scoring.restage(tr))
+        self.assertEqual([s.intent_stage for s in out], ["exploration", "exploration", "implementation", "verification"])
+        no_edit = TerminalActionsTests.trace([("run_in_terminal", {"command": "python -m pytest -q"}, "ok")])
+        self.assertIs(scoring.restage(no_edit), no_edit)
+
+
 if __name__ == "__main__":
     unittest.main()

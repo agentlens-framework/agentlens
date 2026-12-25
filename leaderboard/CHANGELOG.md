@@ -2,7 +2,14 @@
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) shows the current version. Each earlier version keeps its own page, linked from the leaderboard's Versions panel, which also lists the changes made since. Versions are listed in [`versions.json`](versions.json), and [`scoring.py`](scoring.py) defines how each one scores a run.
 
-## Version 1.2 (current)
+## Version 1.3 (current)
+
+- **Edits made with shell commands are edits.** A terminal command that writes a repository source file (`sed -i`, `cat > file`, a redirect, a Python one-liner that writes the file) is an edit step of that file, for the scored run and the reference runs alike, so it matches an edit made with the editor. A simple `sed -i 's/old/new/'` keeps its old and new text, so the edit is located in its function like an editor edit. Files are found as edit location finds them (`edits.shell_writes`).
+- **Verification means checking a change** (`scoring.restage`). Before a run's first change to the repository's source code, nothing counts as verification: a test run, a reproduction or a scratch script is exploration. A run whose code changes cannot be detected keeps its stages.
+- **What stays the same.** Within a task the score does not depend on run length (rank correlation −0.02). Passing and failing runs separate slightly better (within-task AUC 0.81, against 0.79). The baseline models keep their order, and the tier cutoffs stay at Ideal 79, Lucky below 61 and Partial-fail 58. `compare_versions.py v1.2 v1.3` reproduces these numbers.
+- **Submissions on the leaderboard are scored under version 1.3** from their published archives (`rescore_submissions.py`). New submissions record `leaderboard_version` 1.3.
+
+## Version 1.2
 
 - **Terminal steps compared action by action** ([`commands.py`](commands.py), `scoring.terminal_actions`). A terminal call that runs several commands, joined with `&&`, `;` or line breaks, counts as one step per command, for the scored run and the reference runs alike. How an agent groups its commands into tool calls does not change which steps match.
   - Each command keeps its part of the output where the agent printed a header between them; otherwise the output goes with the last command.

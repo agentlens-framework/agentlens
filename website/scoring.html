@@ -306,7 +306,7 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
       <div class="scroll"><svg class="pta rows" id="pta" viewBox="0 0 700 270" role="img" aria-label="Five reference runs are merged into a graph; steps taken by only one run are dropped"></svg></div>
       <p class="caption" id="pta-caption">Five passing runs of the same task, each by a model other than the one being scored.</p>
     </div>
-    <p>Steps are matched by what they do, not their exact text: reading the same file counts as the same step whether the agent used the editor or a command such as <code>sed -n</code> or <code>cat</code>, an interpreter counts as <code>python</code> however it is spelled, and shell setup such as <code>cd repo &amp;&amp;</code> is ignored.</p>
+    <p>Steps are matched by what they do, not their exact text: reading the same file counts as the same step whether the agent used the editor or a command such as <code>sed -n</code> or <code>cat</code>, an interpreter counts as <code>python</code> however it is spelled, an edit made with a shell command such as <code>sed -i</code> counts as an edit, and shell setup such as <code>cd repo &amp;&amp;</code> is ignored. Before a run first changes the code, a test run counts as exploration: there is no change yet to verify.</p>
     <p class="note">Dropping one-off detours is what keeps long runs from being favoured: a run is never measured against a detour that only one other run happened to take.</p>
   </section>
 
@@ -505,7 +505,7 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
   </footer>
 </div>
 
-<script id="scoring-data" type="application/json">{"label":"Version 1.2","thresholds":{"ideal_min":79,"lucky_max":61,"partial_fail_min":58},"models":["Claude Opus 4.5","Claude Opus 4.6","Claude Sonnet 4.5","GPT-5.2-Codex","Gemini 2.5 Pro","GPT-4.1","GPT-5.3-Codex","GPT-4o"]}</script>
+<script id="scoring-data" type="application/json">{"label":"Version 1.3","thresholds":{"ideal_min":79,"lucky_max":61,"partial_fail_min":58},"models":["Claude Opus 4.5","Claude Opus 4.6","Claude Sonnet 4.5","GPT-5.2-Codex","Gemini 2.5 Pro","GPT-4.1","GPT-5.3-Codex","GPT-4o"]}</script>
 <script>
 (function () {
   "use strict";

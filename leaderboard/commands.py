@@ -417,3 +417,26 @@ def file_view(action: str, cwd: str | None = "") -> dict | None:
             args.update(startLine=int(g.get("a") or 1), endLine=int(g["b"]))
         return args
     return None
+
+
+# ── Draft v1.3: shell edits ───────────────────────────────────────────────
+
+_SED_SUB = re.compile(r"""^sed\s+-i(?:\S*)?\s+(?:-e\s+)?(['"])s(?P<d>[/|#,:@])(?P<old>(?:\\.|(?!(?P=d)).)*)(?P=d)"""
+                      r"""(?P<new>(?:\\.|(?!(?P=d)).)*)(?P=d)[gI0-9]*\1\s+(?P<file>[^\s;&|]+)$""")
+_REGEX_SPECIAL = re.compile(r"(?<!\\)[*+?\[\]{}()|]")
+
+
+def sed_substitution(action: str) -> tuple[str, str, str] | None:
+    """(file, old text, new text) for `sed -i 's/old/new/' file` when old is literal text (anchors and escapes
+    allowed), else None."""
+    m = _SED_SUB.match(action.strip())
+    if not m or _REGEX_SPECIAL.search(m.group("old")):
+        return None
+    old = m.group("old")
+    if old.startswith("^"):
+        old = old[1:]
+    if old.endswith("$") and not old.endswith("\\$"):
+        old = old[:-1]
+    unescape = lambda t: re.sub(r"\\(.)", r"\1", t)           # noqa: E731
+    old, new = unescape(old), unescape(m.group("new").replace("&", m.group("old")) if "&" in m.group("new") else m.group("new"))
+    return (m.group("file").strip("\"'"), old, new) if old else None
