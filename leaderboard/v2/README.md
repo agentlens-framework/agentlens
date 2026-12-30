@@ -22,6 +22,8 @@ A model with version 1 runs is an *older* model; the others are *newer*. Pass/fa
 | Choose each reference's donors | `references.py` | |
 | Score every run under five draws | `score_v2.py <data>` | `results/v2_scores.csv` and its donor table |
 | Tier cutoffs, fairness, validity, standings | `evaluate_v2.py <data>` | |
+| Evidence behind the tiers, from the version 1 runs | `tier_evidence.py` | `results/v2_tier_evidence.json` |
+| Preview pages | `build_v2.py <data>` | `<data>/site/` |
 
 The run logs stay outside the repository; only scores and donor tables are kept.
 
@@ -45,3 +47,39 @@ Version 2 compares a run with its reference as version 1.3 does, with one more r
 coherence, is the same kind of action on the same target again in a separate call: the same search, file view or
 script, or the same tool on the same file. Three different commands in a row are not a retry, and neither are the
 pieces of one chained command (`intent._same_action`).
+
+## Tiers
+
+Each run gets a tier from whether it passed and from its quality score. The cutoffs are share-matched: they give the
+version 1 runs the tier shares they have on version 1.3 (`evaluate_v2.anchored_cutoffs`).
+
+| Tier | Tests | Quality score |
+|---|---|---|
+| Ideal | pass | at or above the Ideal cutoff |
+| Solid | pass | between the cutoffs |
+| Different route | pass | below the Lucky cutoff, changed all the code one known-good run changed (edit location 100), on a task the agent passes in at least 80% of its runs |
+| Lucky | pass | below the Lucky cutoff, otherwise |
+| Unlucky fail | fail | at or above the Ideal cutoff |
+| Partial-fail | fail | from the Partial-fail cutoff |
+| Off-track | fail | below the Partial-fail cutoff |
+
+A clean pass is a pass that is not Lucky, so a Different route counts as clean (`build.build_entry` with
+`different_route=True`; `build.ROUTE_LOCATION_MIN`, `build.ROUTE_STEADY_MIN`).
+
+`tier_evidence.py` measures what the tiers mean on the version 1 runs, which have evidence that does not depend on the
+score: a blind process review (two judges, 141 runs) and differential tests written by two model families (848
+patches). It reports the blind-review cutoff with its interval, each tier's judge rating and wrong-patch rate, each
+tier's difference from Solid, and how well the score predicts each label. `build_v2.py` states these results on the
+page and stops if the evidence no longer supports a statement it makes.
+
+## Preview pages
+
+`build_v2.py` writes two pages with filters by harness and by model era:
+
+- **100 tasks:** each model and harness with version 2 runs on every task. Version 1 runs come from the version 1
+  setup and are not mixed into a version 2 entry, so GPT-5.3-Codex on OpenHands (53 tasks) appears only in the harness
+  comparison.
+- **47 version 1 tasks:** every model, the older ones with their version 1 runs, marked as such.
+
+The harness section compares the harnesses on equal terms: each model that ran in both, on the tasks it ran in both,
+with version 2 runs only, with 95% intervals over tasks.

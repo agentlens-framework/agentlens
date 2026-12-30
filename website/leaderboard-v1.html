@@ -26,6 +26,7 @@
   --solid: #e5b23c;
   --lucky: #d9534a;
   --unlucky: #7b61c4;
+  --route: #3d8fb8;
   --ideal-band: #e8f5ec;
   --solid-band: #fdf5e2;
   --lucky-band: #fbe9e8;
@@ -131,6 +132,7 @@ td.quality small .ci { color: var(--faint); }
 .i { background: var(--ideal); }
 .s { background: var(--solid); }
 .l { background: var(--lucky); }
+.r { background: var(--route); }
 
 .delta { font-weight: 600; }
 .delta.up { color: var(--up); }
@@ -277,6 +279,7 @@ footer { color: var(--muted); font-size: var(--tiny); border-top: 1px solid var(
     <div class="legend">
       <span><i class="i"></i><span id="legend-ideal" class="tip" tabindex="0">Ideal</span></span>
       <span><i class="s"></i><span id="legend-solid" class="tip" tabindex="0">Solid</span></span>
+      <span id="legend-route-item" hidden><i class="r"></i><span id="legend-route" class="tip" tabindex="0">Different route</span></span>
       <span><i class="l"></i><span id="legend-lucky" class="tip" tabindex="0">Lucky</span></span>
     </div>
     <p class="hint">Click a row for its score distribution, tiers, and wasted steps.</p>
@@ -288,8 +291,8 @@ footer { color: var(--muted); font-size: var(--tiny); border-top: 1px solid var(
       <dt class="v11">Clean pass %</dt><dd class="v11">Share of runs that pass and are not Lucky: how often the model succeeds through a sound process. The table is ranked by it. The ± shows how much it could move if the model ran the same tasks again (95%), so models within it of each other are effectively tied.</dd>
       <dt>Pass %</dt><dd>Share of runs that pass the task's tests.</dd>
       <dt id="score-dt">Quality</dt><dd id="score-dd">Mean AgentLens score (0–100) of the model's passing trajectories, with a 95% confidence interval.</dd>
-      <dt>Tier mix</dt><dd>Share of passing trajectories that are Ideal, Solid, or Lucky, by that score. A Lucky Pass reaches a correct patch through a weak process.</dd>
-      <dt>Lucky %</dt><dd>Share of passing runs that are Lucky passes: a passing patch reached through a weak process.</dd>
+      <dt>Tier mix</dt><dd id="mix-dd">Share of passing trajectories that are Ideal, Solid, or Lucky, by that score. A Lucky Pass reaches a correct patch through a weak process.</dd>
+      <dt>Lucky %</dt><dd id="lucky-dd">Share of passing runs that are Lucky passes: a passing patch reached through a weak process.</dd>
       <dt class="v11">Unlucky fail %</dt><dd class="v11">Share of failing runs that score in the Ideal band: runs that went about the fix well and still failed, typically a subtly wrong change in the right place.</dd>
       <dt class="v1only">vs pass rate</dt><dd class="v1only">How many places the model moves when ranked by quality instead of pass rate.</dd>
       <dt class="v11">Every task counts equally</dt><dd class="v11">Every percentage gives each task the same weight, however many runs it has, and a task the model has no runs on counts as failed. Submissions have exactly 5 runs of every task.</dd>
@@ -423,6 +426,7 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
     ideal: "Passes the tests, with a quality score of " + T.ideal_min + " or more. The run solved the task much like the known-good runs do.",
     solid: "Passes the tests, with a quality score from " + T.lucky_max + " to " + T.ideal_min + ". A sound way of solving the task.",
     lucky_tier: "Passes the tests, but with a quality score below " + T.lucky_max + ". The patch works, but the run got there in a weak way, far from how known-good runs solve the task." + (V11 ? " It does not count as a clean pass." : ""),
+    route_tier: "",
     unlucky_tier: "Fails the tests, but with a quality score of " + T.ideal_min + " or more. The run went about the fix well, often in the right function, but its final change was wrong.",
     partial_fail: "Fails the tests, with a quality score from " + T.partial_fail_min + (V11 ? " to " + T.ideal_min : " up") + ". The run was partly on track.",
     off_track: "Fails the tests, with a quality score below " + T.partial_fail_min + ". The run was far from how known-good runs solve the task." + (V11 ? " A task the model has no runs on also counts here." : ""),
@@ -438,6 +442,17 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
     tiers: "Each run gets a tier from whether it passed the tests and from its quality score. Hover over a tier to see what it means.",
     waste: "Average number of steps per passing run spent on each kind of waste. Patterns that the known-good runs also show are not counted.",
   };
+  // Different route (from version 2): low-scoring passes that changed the code a known fix changes, on a task the agent passes steadily
+  var DR = data.different_route || null;
+  if (DR) {
+    TIP.mix = "How the model's passing runs split into Ideal (green), Solid (yellow), Different route (blue) and Lucky (red).";
+    TIP.route_tier = "Passes the tests with a quality score below " + T.lucky_max + ", but changed all the code that a known-good run changed, on a task the agent passes in at least " +
+      DR.steady_pct + "% of its runs. A reproducible fix in the right place, reached by a route the known-good runs did not take. It counts as a clean pass.";
+    TIP.lucky_tier = "Passes the tests, but with a quality score below " + T.lucky_max + ", and is not a Different route. The process does not support the pass: the run got there in a weak way, and such patches are more often wrong. It does not count as a clean pass.";
+    TIP.lucky = "Share of passing runs that are Lucky: the tests pass, but the process does not support the pass.";
+    document.getElementById("mix-dd").textContent = "Share of passing runs that are Ideal, Solid, Different route, or Lucky (see How tiers are set).";
+    document.getElementById("lucky-dd").textContent = "Share of passing runs that are Lucky: a pass that the process does not support.";
+  }
   function tip(key, label) { return '<span class="tip" tabindex="0" data-tip="' + esc(TIP[key]) + '">' + label + "</span>"; }
 
   function histogram(e) {
@@ -469,8 +484,8 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
   function panel(e) {
     var c = e.counts, wmax = e.waste ? Math.max.apply(null, Object.values(e.waste)) || 1 : 1;
     var wl = { regression_loops: "Regression loops", blind_retries: "Blind retries", redundant_steps: "Redundant steps", unnecessary_exploration: "Extra exploration", cyclic_patterns: "Cycles" };
-    var sh = { i: "ideal", s: "solid", l: "lucky", uf: "unlucky_fail", pf: "partial_fail", ot: "off_track" };
-    var tipKey = { i: "ideal", s: "solid", l: "lucky_tier", uf: "unlucky_tier", pf: "partial_fail", ot: "off_track" };
+    var sh = { i: "ideal", s: "solid", r: "different_route", l: "lucky", uf: "unlucky_fail", pf: "partial_fail", ot: "off_track" };
+    var tipKey = { i: "ideal", s: "solid", r: "route_tier", l: "lucky_tier", uf: "unlucky_tier", pf: "partial_fail", ot: "off_track" };
     var kv = function (cls, label, n, d) {
       var pct = e.shares ? e.shares[sh[cls]] : d ? 100 * n / d : null;
       return '<span class="sw ' + cls + '"></span><span>' + tip(tipKey[cls], label) + '</span><span class="num">' + n + ' <span class="pct">' + (pct === null ? "" : f1(pct) + "%") + "</span></span>";
@@ -487,8 +502,9 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
       : "Solid line: mean score · dashed: tier thresholds";
     return '<div class="panel">' +
       "<div><h4>" + tip("hist", data.score_label + " of passing runs") + "</h4>" + histogram(e) + "</div>" +
-      '<div class="tiers"><h4>' + tip("tiers", "Tiers") + "</h4>" + '<span class="mix big"><span class="i" style="width:' + e.ideal + '%"></span><span class="s" style="width:' + e.solid + '%"></span><span class="l" style="width:' + e.lucky + '%"></span></span>' +
-        '<div class="kv">' + kv("i", "Ideal", c.ideal, c.passing) + kv("s", "Solid", c.solid, c.passing) + kv("l", "Lucky", c.lucky, c.passing) +
+      '<div class="tiers"><h4>' + tip("tiers", "Tiers") + "</h4>" + mixBar(e, "mix big") +
+        '<div class="kv">' + kv("i", "Ideal", c.ideal, c.passing) + kv("s", "Solid", c.solid, c.passing) +
+        (DR ? kv("r", "Different route", c.different_route, c.passing) : "") + kv("l", "Lucky", c.lucky, c.passing) +
         '<span class="sep"></span>' + (data.unlucky_fail ? kv("uf", "Unlucky fail", c.unlucky_fail, c.failing) : "") +
         kv("pf", "Partial-fail", c.partial_fail, c.failing) + kv("ot", "Off-track", c.off_track, c.failing) + "</div></div>" +
       "<div><h4>" + tip("waste", "Wasted steps per passing run") + "</h4>" + waste + parts(e) + "</div>" +
@@ -507,10 +523,14 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
   }
 
   // Columns of the table: v1 keeps its original layout; later versions rank by clean pass rate
+  function mixBar(e, cls, attrs) {
+    var route = DR ? '<span class="r" style="width:' + e.different_route + '%"></span>' : "";
+    return '<span class="' + cls + '"' + (attrs || "") + '><span class="i" style="width:' + e.ideal + '%"></span><span class="s" style="width:' + e.solid + '%"></span>' +
+      route + '<span class="l" style="width:' + e.lucky + '%"></span></span>';
+  }
   var mixCell = function (e) {
-    var label = "Ideal " + e.ideal + "%, Solid " + e.solid + "%, Lucky " + e.lucky + "%";
-    return '<td><span class="mix" role="img" aria-label="' + label + '" title="' + label + '"><span class="i" style="width:' + e.ideal +
-      '%"></span><span class="s" style="width:' + e.solid + '%"></span><span class="l" style="width:' + e.lucky + '%"></span></span></td>';
+    var label = "Ideal " + e.ideal + "%, Solid " + e.solid + "%, " + (DR ? "Different route " + e.different_route + "%, " : "") + "Lucky " + e.lucky + "%";
+    return "<td>" + mixBar(e, "mix", ' role="img" aria-label="' + label + '" title="' + label + '"') + "</td>";
   };
   var qualityCell = function (e) { return '<td class="quality">' + f1(e.quality) + '<small><span class="ci">±' + f1(e.ci95) + "</span></small></td>"; };
   var COLS = {
@@ -566,6 +586,10 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
   document.getElementById("legend-ideal").setAttribute("data-tip", TIP.ideal);
   document.getElementById("legend-solid").setAttribute("data-tip", TIP.solid);
   document.getElementById("legend-lucky").setAttribute("data-tip", TIP.lucky_tier);
+  if (DR) {
+    document.getElementById("legend-route-item").hidden = false;
+    document.getElementById("legend-route").setAttribute("data-tip", TIP.route_tier);
+  }
 
   // One floating box shows the hover text of any [data-tip] element (hover, keyboard focus or tap),
   // outside the scrolling table so it is never cut off

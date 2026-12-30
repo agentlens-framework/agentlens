@@ -76,23 +76,32 @@ def entries_for(rows: list[dict], th: dict, tasks: list[str], key, meta_of, anno
                                    "quality_score": r["quality_score"], "draw": r["draw"],
                                    "reference_score": r["reference_score"], "location_score": r["location_score"],
                                    "fallback": r["fallback"]})
-    entries = [build.build_entry(k, g, meta_of(k), annotations, th, True, tasks) for k, g in groups.items()]
+    entries = [build.build_entry(k, g, meta_of(k), annotations, th, True, tasks, different_route=True)
+               for k, g in groups.items()]
     ranks = {name: build._rank({e["id"]: e[field] for e in entries})
              for name, field in (("quality", "quality"), ("pass", "pass_rate"), ("clean", "clean_pass"))}
     for e in entries:
-        e["solid"] = round(100 - e["ideal"] - e["lucky"], 1)
+        e["solid"] = e["shares"]["solid"]
         e["quality_rank"], e["pass_rank"] = ranks["quality"][e["id"]], ranks["pass"][e["id"]]
         e["clean_pass_rank"] = e["rank"] = ranks["clean"][e["id"]]
     return sorted(entries, key=lambda e: e["rank"])
 
 
 def task_shares(rows: list[dict], th: dict) -> dict[str, dict[str, float]]:
-    """Per task: the share of its runs that pass ("pass") and that pass without being Lucky ("clean"), averaged over
-    draws. A run with no reference that passes counts as a clean pass, as on the leaderboard."""
+    """Per task: the share of one agent's runs that pass ("pass") and that pass without being Lucky ("clean"),
+    averaged over draws, with the leaderboard's rules: a pass with no reference is clean, and so is a Different route
+    (build.ROUTE_LOCATION_MIN, build.ROUTE_STEADY_MIN)."""
+    runs = {r["run"]: (r["task"], r["passed"] == "True") for r in rows}
+    task_passes = defaultdict(list)
+    for task, ok in runs.values():
+        task_passes[task].append(ok)
+    steady = {t: mean(v) >= build.ROUTE_STEADY_MIN for t, v in task_passes.items()}
     by = defaultdict(lambda: defaultdict(list))
     for r in rows:
         ok = r["passed"] == "True"
-        clean = ok and (r["quality_score"] == "" or float(r["quality_score"]) >= th["lucky_max"])
+        q, loc = r["quality_score"], r["location_score"]
+        route = steady[r["task"]] and loc not in ("", None) and float(loc) >= build.ROUTE_LOCATION_MIN
+        clean = ok and (q == "" or float(q) >= th["lucky_max"] or route)
         by[r["task"]][str(r["draw"]).split("/")[0]].append((ok, clean))
     return {t: {"pass": mean(mean(p for p, _ in v) for v in d.values()),
                 "clean": mean(mean(c for _, c in v) for v in d.values())} for t, d in by.items()}
@@ -165,6 +174,16 @@ def harness_block(rows: list[dict], runs: dict, th: dict, tasks: list[str], meta
 
 
 CSS = """
+#tiers-how h3 { font-size: 1.05rem; margin: 28px 0 0; }
+#tiers-how p { margin: 10px 0 0; }
+#tiers-how .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+#tiers-how .sw.uf { background: var(--unlucky); }
+#tiers-how .sw.pf { background: var(--faint); }
+#tiers-how .sw.ot { background: var(--rule); }
+.tiers-table td { white-space: normal; line-height: 1.5; }
+.tiers-table td:nth-child(-n+2) { white-space: nowrap; }
+.tiers-table td:nth-child(3) { width: 36%; }
+table.pool td small { color: var(--faint); }
 .filters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; }
 .fgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .flabel { color: var(--muted); font-size: var(--tiny); margin-right: 2px; }
@@ -265,16 +284,102 @@ FILTER_JS = """  // Filters: by harness and by model era; ranks are recomputed a
   function render() {"""
 
 
+def pct(x: float) -> str:
+    return f"{100 * x:.0f}%"
+
+
+def tiers_section(ev: dict, th: dict) -> str:
+    """The "How tiers are set" section, from tier_evidence.py's results. The statements it makes are checked against
+    the numbers, so a change in the evidence that contradicts one stops the build."""
+    t, c = ev["tiers"], ev["cutoffs"]
+    lo, hi = c["youden_lucky_max"][1], c["youden_lucky_max"][2]
+    jb, wp = ev["auroc"]["judged_bad"], ev["auroc"]["wrong_patch"]
+    ratio = t["Lucky"]["wrong"][0] / t["Solid"]["wrong"][0]
+    lw = t["Lucky"]["wrong_vs_solid"]
+    checks = {
+        "share-matched Lucky cutoff inside the blind-review interval": lo <= th["lucky_max"] <= hi,
+        "the score tells a judged-bad process apart": jb[1] > 0.5,
+        "the score does not reliably tell wrong patches apart": wp[1] <= 0.5 or wp[0] < 0.65,
+        "Lucky patches are wrong more often than Solid ones": t["Lucky"]["wrong_vs_solid"][1] > 0,
+        "Lucky has the lowest average judge rating": min(t, key=lambda k: t[k]["rating"][0]) == "Lucky",
+        "Different route differs from Solid in neither wrong patches nor rating":
+            all(t["Different route"][f"{k}_vs_solid"][1] <= 0 <= t["Different route"][f"{k}_vs_solid"][2]
+                for k in ("wrong", "rating")),
+        "Ideal is not more often correct than Solid": t["Ideal"]["wrong_vs_solid"][1] <= 0,
+    }
+    failed = [k for k, ok in checks.items() if not ok]
+    if failed:
+        raise SystemExit("the tier evidence no longer supports: " + "; ".join(failed))
+    steady = round(100 * build.ROUTE_STEADY_MIN)
+    L, I, P = th["lucky_max"], th["ideal_min"], th["partial_fail_min"]
+    rules = [
+        ("Ideal", "i", "Pass", f"{I} or more", "Solved much like the known-good runs solve the task."),
+        ("Solid", "s", "Pass", f"{L} to {I}", "A sound way of solving the task."),
+        ("Different route", "r", "Pass", f"below {L}, changed all the code that a known-good run changed, and the agent "
+         f"passes the task in at least {steady}% of its runs", "A reproducible fix in the right place, reached by a route "
+         "the known-good runs did not take. It counts as a clean pass."),
+        ("Lucky", "l", "Pass", f"below {L}, otherwise", "A pass the process does not support: the run got there in a weak "
+         "way, and the patch is more often wrong. It does not count as a clean pass."),
+        ("Unlucky fail", "uf", "Fail", f"{I} or more", "Went about the fix well, but the final change was wrong."),
+        ("Partial-fail", "pf", "Fail", f"{P} to {I}", "Partly on track."),
+        ("Off-track", "ot", "Fail", f"below {P}", "Far from how known-good runs solve the task. A task with no runs counts "
+         "here."),
+    ]
+    rule_rows = "".join(f'<tr><td><span class="sw {cls}"></span> {name}</td><td>{res}</td><td>{rule}</td><td>{mean_}</td></tr>'
+                        for name, cls, res, rule, mean_ in rules)
+    ev_rows = "".join(
+        f'<tr><td>{k}</td><td class="num">{pct(v["share_of_v1_passes"])}</td>'
+        f'<td class="num">{v["rating"][0]:.2f} <small>({v["rating"][1]:.1f}–{v["rating"][2]:.1f})</small></td>'
+        f'<td class="num">{pct(v["wrong"][0])} <small>({pct(v["wrong"][1])}–{pct(v["wrong"][2])})</small></td></tr>'
+        for k, v in t.items())
+    sh = c["v13_shares"]
+    return f"""<section class="narrow" id="tiers-how">
+    <h2>How tiers are set</h2>
+    <p>Every run gets a tier from whether it passed the task's tests and from its quality score.</p>
+    <div class="task-wrap">
+      <table class="pool tiers-table"><thead><tr><th scope="col">Tier</th><th scope="col">Tests</th>
+      <th scope="col">Quality score</th><th scope="col">What it means</th></tr></thead><tbody>{rule_rows}</tbody></table>
+    </div>
+    <h3>The cutoffs</h3>
+    <p>The cutoffs are share-matched: they give the version 1 runs ({c["models"]} older models, OpenHands) the tier shares
+    they have on version 1.3, so a tier keeps its meaning from one version to the next. {pct(sh["lucky"])} of those
+    passes score below {L}, {pct(sh["ideal"])} score {I} or more, and {pct(sh["partial_fail"])} of their failures score
+    {P} or more.</p>
+    <p>A blind review checks the Lucky cutoff. Two Claude judges, who saw neither the model nor the score, rated how
+    purposeful and efficient the process was in {c["judged_runs"]} passing version 1 runs. The cutoff that best separates
+    the {c["judged_bad_runs"]} runs they judged bad from the rest lies between {lo} and {hi} (95% interval), and {L} is
+    within it.</p>
+    <h3>What the tiers mean in practice</h3>
+    <p>Measured on the version 1 runs, which have evidence that does not depend on the score: the judges' rating
+    (1–5), and whether the patch is wrong. A patch is wrong when it fails a test of the issue's behaviour that the
+    official fix passes, under either of two sets of tests written from the issue and the official fix by two model
+    families ({ev["tested_patches"]} passing patches on {ev["tested_tasks"]} tasks). Ranges are 95% intervals.</p>
+    <div class="task-wrap">
+      <table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="num">Share of passes</th>
+      <th scope="col" class="num">Judge rating</th><th scope="col" class="num">Wrong patches</th></tr></thead>
+      <tbody>{ev_rows}</tbody></table>
+    </div>
+    <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges rated
+    bad from the rest well (AUROC {jb[0]:.2f}), but wrong patches from correct ones only weakly (AUROC {wp[0]:.2f},
+    interval {wp[1]:.2f}–{wp[2]:.2f}). So Ideal does not mean more often correct: Ideal and Solid patches are wrong at
+    similar rates. Lucky passes have the lowest average rating, and their patches are wrong about {ratio:.0f} times as
+    often as Solid ones ({100 * lw[0]:.0f} points more, interval {100 * lw[1]:.0f}–{100 * lw[2]:.0f}), which is why they
+    do not count as clean passes. Different route passes do not differ from Solid ones in either rating or wrong
+    patches, so they count as clean passes.</p>
+  </section>"""
+
+
 def swap(page: str, old: str, new: str) -> str:
     if page.count(old) != 1:
         raise SystemExit(f"template changed: expected one {old[:60]!r}")
     return page.replace(old, new)
 
 
-def customize(page: str) -> str:
+def customize(page: str, tiers_html: str) -> str:
     """The leaderboard template with filters above the table, and the harness comparison in place of the reference
     pool (on this benchmark the references come from every model and both harnesses)."""
     page = swap(page, "</style>", CSS + "</style>")
+    page = swap(page, '  <section class="narrow" id="reference">', tiers_html + '\n\n  <section class="narrow" id="reference">')
     page = swap(page, '<div class="table-wrap">', FILTERS)
     page, n = re.subn(r'<section class="narrow" id="reference">.*?</section>', lambda m: SECTION, page, count=1, flags=re.S)
     page, k = re.subn(r'  var ref = data\.reference;\n.*?document\.getElementById\("task-refs"\)\.hidden = true;\n  \}\n',
@@ -299,6 +404,8 @@ def main() -> None:
     ap.add_argument("data", type=Path)
     ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
     ap.add_argument("--out", type=Path, help="output folder (default: <data>/site)")
+    ap.add_argument("--evidence", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json",
+                    help="tier evidence written by tier_evidence.py")
     args = ap.parse_args()
     data = args.data.resolve()
     out = (args.out or data / "site").resolve()
@@ -376,7 +483,8 @@ def main() -> None:
         page_rows = [r for r in p["rows"] if r["task"] in set(p["tasks"])]
         p["entries"] = mark(entries_for(page_rows, th, p["tasks"], p["key"], meta, annotations), page_rows, p["key"])
     nav = [{"id": f, "label": p["label"], "current": False, "url": f} for f, p in pages.items()]
-    template = customize(build.PAGE.read_text(encoding="utf-8"))
+    evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
+    template = customize(build.PAGE.read_text(encoding="utf-8"), tiers_section(evidence, th))
     block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
     for fname, p in pages.items():
         page_nav = [{**n, "current": n["url"] == fname} for n in nav]
@@ -388,7 +496,8 @@ def main() -> None:
             "filters": {"harness": [[h, HARNESS_NAMES[h]] for h in HARNESS_NAMES if any(e["harness"] == h for e in p["entries"])],
                         "era": [[k, v] for k, v in ERA_NAMES.items() if any(e["era"] == k for e in p["entries"])]},
             "view": {"id": fname, "label": p["label"], "current": True, "current_url": fname},
-            "thresholds": th, "method": METHOD, "score_label": "Quality", "quality_note": QUALITY_NOTE,
+            "thresholds": th, "method": METHOD,
+            "different_route": {"steady_pct": round(100 * build.ROUTE_STEADY_MIN), "location_min": build.ROUTE_LOCATION_MIN}, "score_label": "Quality", "quality_note": QUALITY_NOTE,
             "default_sort": "clean_pass", "lede": p["lede"], "unlucky_fail": True, "entries": p["entries"],
             "changes_since": [],
         }

@@ -40,6 +40,11 @@ MODELS = HERE / "models.json"
 REPO_URL = "https://github.com/agentlens-framework/agentlens"
 
 HIST_BIN = 5  # histogram bin width in score points
+# Different route (version 2): a pass scoring below the Lucky cutoff that changed all the code one known-good run
+# changed (edit location of at least ROUTE_LOCATION_MIN) on a task the agent passes steadily (at least ROUTE_STEADY_MIN
+# of its runs on the task pass)
+ROUTE_LOCATION_MIN = 99.9
+ROUTE_STEADY_MIN = 0.8
 
 WASTE_COLUMNS = {
     "regression_loops": "regression_loop_waste",
@@ -66,7 +71,7 @@ def _pct(n: float, d: float) -> float:
 
 
 def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[str, dict], th: dict,
-                unlucky_fail: bool = False, all_tasks: list[str] | None = None) -> dict:
+                unlucky_fail: bool = False, all_tasks: list[str] | None = None, different_route: bool = False) -> dict:
     """One leaderboard entry from per-trajectory, per-draw score rows.
 
     ``rows`` need trajectory_id, task_id, passed, quality_score and draw. Waste
@@ -78,6 +83,11 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     each task has weight 1, shared by its runs, and a task with no runs counts
     as one failed run. Rates and tier shares use these weights; the run counts
     shown next to them stay plain counts. Without it, all runs are pooled.
+
+    With ``different_route``, a pass below the Lucky cutoff is a Different route
+    instead of Lucky when it changed all the code one known-good run changed, on a
+    task the agent passes steadily (ROUTE_LOCATION_MIN, ROUTE_STEADY_MIN). A
+    Different route counts as a clean pass. Rows then need location_score.
     """
     # Draws are grouped by seed. A submission has one draw per seed and reference set
     # ("<seed>/<left-out model>"); its sets are averaged within the seed, so a task with fewer
@@ -89,6 +99,18 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     present = {r["task_id"] for r in rows}
     not_run = sorted(set(all_tasks) - present) if all_tasks is not None else []
     n_tasks = len(present) + len(not_run)
+
+    # tasks the agent passes steadily (Different route); each run counted once
+    passed_by_run = {r["trajectory_id"]: (r["task_id"], r["passed"] == "True") for r in rows}
+    task_passes: dict[str, list[bool]] = defaultdict(list)
+    for task, ok in passed_by_run.values():
+        task_passes[task].append(ok)
+    steady = {t: mean(v) >= ROUTE_STEADY_MIN for t, v in task_passes.items()}
+
+    def route(r: dict) -> bool:
+        """A low-scoring pass that is a Different route rather than Lucky."""
+        loc = r.get("location_score")
+        return different_route and steady[r["task_id"]] and loc not in ("", None) and float(loc) >= ROUTE_LOCATION_MIN
 
     # Per-draw statistics, averaged over draws; "w_" keys are task-weighted
     per_draw = []
@@ -112,7 +134,9 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
                 continue
             x = float(r["quality_score"])
             if r["passed"] == "True":
-                tier = ["passing"] + (["ideal"] if x >= th["ideal_min"] else []) + (["lucky"] if x < th["lucky_max"] else ["clean"])
+                low = x < th["lucky_max"]
+                tier = (["passing"] + (["ideal"] if x >= th["ideal_min"] else [])
+                        + (["different_route", "clean"] if low and route(r) else ["lucky"] if low else ["clean"]))
                 stat["w_quality"] += w * x
             else:
                 band = "unlucky_fail" if unlucky_fail and x >= th["ideal_min"] else "partial_fail" if x >= th["partial_fail_min"] else None
@@ -150,12 +174,16 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
 
     ann_pass = [annotations[t] for t, r in runs.items() if r["passed"] == "True" and t in annotations]
     counts = {k: round(avg.get(k, 0.0)) for k in ("passing", "failing", "ideal", "lucky", "partial_fail", "unlucky_fail")}
-    counts["solid"] = counts["passing"] - counts["ideal"] - counts["lucky"]
+    if different_route:
+        counts["different_route"] = round(avg.get("different_route", 0.0))
+    counts["solid"] = counts["passing"] - counts["ideal"] - counts["lucky"] - counts.get("different_route", 0)
     counts["off_track"] = counts["failing"] - counts["partial_fail"] - counts["unlucky_fail"]
     # shares from the (weighted) draw averages; the counts above are rounded plain counts
     w = lambda k: avg.get("w_" + k, 0.0)  # noqa: E731
     shares = {k: round(_pct(w(k), w("passing")), 1) for k in ("ideal", "lucky")}
-    shares["solid"] = round(_pct(w("passing") - w("ideal") - w("lucky"), w("passing")), 1)
+    if different_route:
+        shares["different_route"] = round(_pct(w("different_route"), w("passing")), 1)
+    shares["solid"] = round(_pct(w("passing") - w("ideal") - w("lucky") - w("different_route"), w("passing")), 1)
     for k in ("partial_fail", "unlucky_fail"):
         shares[k] = round(_pct(w(k), w("failing")), 1)
     shares["off_track"] = round(_pct(w("failing") - w("partial_fail") - w("unlucky_fail"), w("failing")), 1)
@@ -166,7 +194,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     task_of: dict[str, str] = {}
     for r in rows:
         clean_run[r["trajectory_id"]].append(r["passed"] == "True" and (r["quality_score"] in ("", None)
-                                                                       or float(r["quality_score"]) >= th["lucky_max"]))
+                                                                       or float(r["quality_score"]) >= th["lucky_max"]
+                                                                       or route(r)))
         task_of[r["trajectory_id"]] = r["task_id"]
     by_task_clean: dict[str, list[float]] = defaultdict(list)
     for t, v in clean_run.items():
@@ -233,6 +262,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         "draws": len(seed_quality),
         "ideal": shares["ideal"],
         "lucky": shares["lucky"],
+        **({"different_route": shares["different_route"]} if different_route else {}),
         "clean_pass": round(avg["clean_pass"], 1),
         "clean_ci95": round(clean_ci, 1),
         "unlucky_fail": shares["unlucky_fail"] if unlucky_fail else None,

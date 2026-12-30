@@ -61,13 +61,19 @@ def per_run(rows: list[dict]) -> dict[str, float]:
     return {k: mean(v) for k, v in d.items()}
 
 
-def anchored_cutoffs(rows: list[dict]) -> dict:
-    """Cutoffs that give the older models' v1 runs the tier shares they have in version 1.3."""
+def v13_shares() -> tuple[float, float, float]:
+    """Version 1.3 tier shares on the v1 runs: passes below the Lucky cutoff, passes in Ideal, fails in Partial-fail
+    or above."""
     v13 = read(V13)
     p13 = [float(r["quality_score"]) for r in v13 if r["passed"] == "True"]
     f13 = [float(r["quality_score"]) for r in v13 if r["passed"] != "True"]
-    share = (sum(x < V13_TH["lucky_max"] for x in p13) / len(p13), sum(x >= V13_TH["ideal_min"] for x in p13) / len(p13),
-             sum(x >= V13_TH["partial_fail_min"] for x in f13) / len(f13))
+    return (sum(x < V13_TH["lucky_max"] for x in p13) / len(p13), sum(x >= V13_TH["ideal_min"] for x in p13) / len(p13),
+            sum(x >= V13_TH["partial_fail_min"] for x in f13) / len(f13))
+
+
+def anchored_cutoffs(rows: list[dict]) -> dict:
+    """Cutoffs that give the older models' v1 runs the tier shares they have in version 1.3."""
+    share = v13_shares()
     mine = [r for r in scored(rows) if r["source"] == "v1"]
     p = [float(r["quality_score"]) for r in mine if r["passed"] == "True"]
     f = [float(r["quality_score"]) for r in mine if r["passed"] != "True"]
