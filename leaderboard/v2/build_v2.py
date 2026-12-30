@@ -53,8 +53,13 @@ METHOD = ("A run's quality compares it with known-good runs of the same task, wi
           "kind of action on the same target again. The outcome is the pass rate.")
 QUALITY_NOTE = ("Average quality (0–100) of the model's passing runs in this harness, with every task counting equally, "
                 "and a 95% confidence interval. It compares each run with known-good runs of the task from all models and "
-                "both harnesses: 75% from how closely it follows the steps they share, and 25% from whether it changed "
-                "the code one of them changed. The outcome is not included.")
+                "both harnesses: 75% from how closely it follows the steps they share, and 25% from how much of the "
+                "closest known-good fix it contains. The outcome is not included.")
+STEP_DRAWS = ("The five reference runs follow fixed rules: never from the model being scored, in either harness; one run "
+              "from each model before any model gives a second; older models (those in version 1) and newer models taking "
+              "turns; and within each, the two harnesses taking turns where both have passing runs from at least two "
+              "models. Which model and which run come first is shuffled for each task. Every run is scored under five "
+              "fixed shuffles, and the table averages them. A model's runs in both harnesses meet the same references.")
 
 
 def names() -> dict:
@@ -277,6 +282,9 @@ def customize(page: str) -> str:
     if (n, k) != (1, 1):
         raise SystemExit("template changed: reference section not found")
     page = swap(page, '["reference", "submit"]', '["harnesses", "submit"]')
+    page = swap(page, "<li>The five reference runs are drawn at random. Every run is scored under five fixed draws, and the table "
+                "averages them.</li>", f"<li>{STEP_DRAWS}</li>")
+    page = swap(page, '<a id="refs-link" href="#">published</a>', '<span id="refs-link">recorded with the scores</span>')
     page = swap(page, "'<td class=\"rank\">' + e.rank + \"</td>\"", "'<td class=\"rank\">' + (e.shown_rank || e.rank) + \"</td>\"")
     page = swap(page, "  function render() {", FILTER_JS)
     page = swap(page, "    var rows = data.entries.map(function (e) { e.delta = e.pass_rank - e.quality_rank; return e; });",
@@ -312,8 +320,26 @@ def main() -> None:
     for r in rows:
         if r["source"] == "v2":
             v2_cover[(r["model"], r["harness"])].add(r["task"])
-    main_rows = [r for r in rows if (r["model"], r["harness"]) in v2_cover
-                 and (r["source"] == "v2" or r["task"] not in v2_cover[(r["model"], r["harness"])])]
+    # the 100-task table has the model and harness pairs with v2 runs on every task: v1 runs come from the version 1
+    # setup and do not stand in for missing v2 runs (pairs with partial coverage are in the harness comparison)
+    full = {k for k, t in v2_cover.items() if t >= set(all_tasks)}
+    main_rows = [r for r in rows if r["source"] == "v2" and (r["model"], r["harness"]) in full]
+    partial = [f"{nm.get(m, {}).get('name', m)} on {HARNESS_NAMES[h]} has version 2 runs on {len(t)} of the "
+               f"{len(all_tasks)} tasks, so it is in the harness comparison but not on this table."
+               for (m, h), t in sorted(v2_cover.items()) if (m, h) not in full]
+
+    def v1_vs_v2(tasks: set) -> str:
+        """Pass rates of a model with both v1 and v2 runs on these tasks: the v1 setup against the v2 one."""
+        out = []
+        for m in sorted({r["model"] for r in runs.values() if r["source"] == "v1"}):
+            for h in HARNESS_NAMES:
+                a = [r["passed"] for r in runs.values() if r["model"] == m and r["source"] == "v1" and r["task"] in tasks]
+                b = [r["passed"] for r in runs.values() if r["model"] == m and r["source"] == "v2" and r["harness"] == h
+                     and r["task"] in tasks]
+                if a and b:
+                    out.append(f"{nm.get(m, {}).get('name', m)} passes {100 * mean(a):.0f}% of these tasks in its version 1 "
+                               f"runs and {100 * mean(b):.0f}% in its version 2 {HARNESS_NAMES[h]} runs")
+        return "; ".join(out)
     def mark(entries: list[dict], page_rows: list[dict], key) -> list[dict]:
         """Harness and era for the filters, and which runs an entry has when they are not all v2 runs."""
         sources = defaultdict(set)
@@ -335,13 +361,15 @@ def main() -> None:
             "label": "Version 2 · 100 tasks", "tasks": all_tasks,
             "rows": main_rows, "key": lambda r: f"{r['model']}@{r['harness']}",
             "lede": "Coding agents in two harnesses, OpenHands and GitHub Copilot CLI, on 100 tasks from <strong>SWE-bench "
-                    "Verified</strong>, ranked by how often they solve them through a sound process.",
+                    "Verified</strong>, ranked by how often they solve them through a sound process." +
+                    "".join(f" <small>{x}</small>" for x in partial),
         },
         "leaderboard-v2-47.html": {
             "label": "Version 2 · 47 v1 tasks, all models", "tasks": v1_tasks,
             "rows": rows, "key": lambda r: f"{r['model']}@{r['harness']}" + (" (v1)" if r["source"] == "v1" else ""),
             "lede": "Every model on the 47 tasks of version 1: the newer models in both harnesses, and the older models with "
-                    "their version 1 OpenHands runs.",
+                    "their version 1 OpenHands runs. <small>The version 1 runs come from the version 1 setup, so their "
+                    "pass rates are not directly comparable with version 2 runs: " + v1_vs_v2(set(v1_tasks)) + ".</small>",
         },
     }
     for p in pages.values():
