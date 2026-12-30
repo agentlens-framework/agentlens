@@ -822,9 +822,6 @@ def workflow_similarity(fp_a: str, fp_b: str) -> float:
 # Trajectory coherence score
 # ──────────────────────────────────────────────────────────────────────
 
-_EDIT_TOOLS = ("replace_string_in_file", "create_file", "multi_replace_string_in_file")
-
-
 # Arguments that are notes about a call, not part of what it does.
 _NOTE_ARGS = frozenset({"thought", "summary", "explanation", "goal", "security_risk", "confirmation_state", "impl_source"})
 
