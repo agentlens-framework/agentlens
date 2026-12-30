@@ -205,7 +205,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         ref_by_run: dict[str, list[float]] = defaultdict(list)
         loc_by_run: dict[str, str] = {}
         for r in rows:
-            if r["passed"] == "True":
+            if r["passed"] == "True" and r["reference_score"] not in ("", None):
                 ref_by_run[r["trajectory_id"]].append(float(r["reference_score"]))
                 loc_by_run[r["trajectory_id"]] = r["location_score"]
         located = [float(v) for v in loc_by_run.values() if v not in ("", None)]
