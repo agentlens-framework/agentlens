@@ -6,14 +6,17 @@ commit into references/sources/<task_id>/<path>. references/sources/manifest.jso
 records each task's repository and base commit. Scoring then needs no network.
 
 Run once by maintainers (needs network). The task metadata comes from the
-SWE-bench Verified dataset on Hugging Face.
+SWE-bench Verified dataset on Hugging Face. With --runs, the runs listed in an
+AgentLens-Bench v2 runs.csv (leaderboard/v2/prepare_runs.py) count too: their
+tasks, and the files they edited.
 
 Usage:
-    python leaderboard/fetch_sources.py
+    python leaderboard/fetch_sources.py [--runs /path/to/agentlens-v2-data/runs.csv]
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import urllib.request
@@ -36,8 +39,21 @@ def get(url: str) -> bytes:
         return resp.read()
 
 
+def edited_files(trace_path: Path) -> set[str]:
+    """The Python source files a run's trace (Trace.save format) edits."""
+    d = json.loads(trace_path.read_text(encoding="utf-8"))
+    states = d["states"].values() if isinstance(d["states"], dict) else d["states"]
+    return {f for f, _ in edits.edit_loci(sorted((s for s in states if s.get("log_entry")), key=lambda s: s["step"]))
+            if f.endswith(".py")}
+
+
 def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--runs", type=Path, help="an AgentLens-Bench v2 runs.csv: its tasks and edited files count too")
+    args = ap.parse_args()
     tasks = {r["task_id"] for r in csv.DictReader((BENCH / "annotations" / "tasks.csv").open(encoding="utf-8"))}
+    v2_runs = list(csv.DictReader(args.runs.open(encoding="utf-8"))) if args.runs else []
+    tasks |= {r["task"] for r in v2_runs}
     meta = {}
     for offset in range(0, 500, 100):
         for row in json.loads(get(DATASET.format(offset)))["rows"]:
@@ -50,11 +66,9 @@ def main() -> None:
 
     files: dict[str, set[str]] = defaultdict(set)
     for r in protocol.load_annotations():
-        d = json.loads((BENCH / "trajectories" / r["task_id"] / f"{r['trajectory_id']}.json").read_text(encoding="utf-8"))
-        states = d["states"].values() if isinstance(d["states"], dict) else d["states"]
-        for f, _ in edits.edit_loci(sorted((s for s in states if s.get("log_entry")), key=lambda s: s["step"])):
-            if f.endswith(".py"):
-                files[r["task_id"]].add(f)
+        files[r["task_id"]] |= edited_files(BENCH / "trajectories" / r["task_id"] / f"{r['trajectory_id']}.json")
+    for r in v2_runs:
+        files[r["task"]] |= edited_files(args.runs.parent / r["trace"])
 
     fetched = absent = 0
     for task in sorted(files):

@@ -140,8 +140,24 @@ def problems_of(tasks: set[str]) -> dict:
     return {r["instance_id"]: r["problem_statement"] for r in ds if r["instance_id"] in tasks}
 
 
+def current_scores() -> dict[str, float]:
+    """Each run's mean score over the draws, from the current scores file (the sample keeps the score bands it was
+    drawn by, which fix its weights; the analysis uses the runs' current scores)."""
+    per = defaultdict(list)
+    with (HERE.parent / "results" / "v2_scores.csv").open(newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if r["quality_score"] != "":
+                per[r["run"]].append(float(r["quality_score"]))
+    return {k: mean(v) for k, v in per.items()}
+
+
+def load_key(review: Path) -> dict:
+    q = current_scores()
+    return {s["sample_id"]: {**s, "q": round(q[s["run"]], 2)} for s in json.loads((review / "key.json").read_text())}
+
+
 def evaluate(review: Path, th: dict) -> dict:
-    key = {s["sample_id"]: s for s in json.loads((review / "key.json").read_text())}
+    key = load_key(review)
     ratings = defaultdict(dict)
     for f in glob.glob(str(review / "labels" / "*" / "*.json")):
         for x in json.loads(Path(f).read_text()):
@@ -197,7 +213,7 @@ def evaluate(review: Path, th: dict) -> dict:
 
 def write_runs(review: Path, path: Path) -> None:
     """Each reviewed run's score, weight and the judges' ratings (no transcripts), for cutoffs.py."""
-    key = {s["sample_id"]: s for s in json.loads((review / "key.json").read_text())}
+    key = load_key(review)
     ratings = defaultdict(dict)
     for f in glob.glob(str(review / "labels" / "*" / "*.json")):
         for x in json.loads(Path(f).read_text()):
