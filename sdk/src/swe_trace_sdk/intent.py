@@ -822,12 +822,44 @@ def workflow_similarity(fp_a: str, fp_b: str) -> float:
 # Trajectory coherence score
 # ──────────────────────────────────────────────────────────────────────
 
-def _count_blind_retries(states: List["State"]) -> int:
+_EDIT_TOOLS = ("replace_string_in_file", "create_file", "multi_replace_string_in_file")
+
+
+# Arguments that are notes about a call, not part of what it does.
+_NOTE_ARGS = frozenset({"thought", "summary", "explanation", "goal", "security_risk", "confirmation_state", "impl_source"})
+
+
+def call_args(state: "State") -> dict:
+    """The arguments of a step's tool call that say what it does (without notes such as the agent's thought)."""
+    args = getattr(getattr(state, "log_entry", None), "args", None) or {}
+    return {k: v for k, v in args.items() if k not in _NOTE_ARGS}
+
+
+def _same_call(a: "State", b: "State") -> bool:
+    """Whether two steps with the same tool make the same call: identical arguments.
+
+    An edit step that records only its file (a shell edit whose text is not
+    known) cannot be compared, so it does not count as the same call. When a
+    reader has simplified a command, it can keep what was run, and where, in
+    the state's ``metadata["call"]``; that must be the same too.
+    """
+    args_a, args_b = call_args(a), call_args(b)
+    if getattr(a, "tool_used", "") in _EDIT_TOOLS and set(args_a) <= {"filePath"}:
+        return False
+    call_a = (getattr(a, "metadata", None) or {}).get("call")
+    call_b = (getattr(b, "metadata", None) or {}).get("call")
+    return args_a == args_b and call_a == call_b
+
+
+def _count_blind_retries(states: List["State"], same_args: bool = False) -> int:
     """Count consecutive state triples with identical (tool, file, stage).
 
     A "blind retry" is when three or more consecutive states share the
     same tool, file path, and intent stage — the agent is repeating the
     exact same type of action without changing approach.
+
+    With ``same_args`` the tool arguments must be the same too, so running
+    three different commands in a row is not a retry.
 
     Returns the total number of *excess* repetitions (i.e. the count
     beyond the second consecutive identical state in each run).
@@ -850,7 +882,10 @@ def _count_blind_retries(states: List["State"]) -> int:
             getattr(curr, "file_path", "") or "",
             getattr(curr, "intent_stage", "") or "",
         )
-        if curr_sig == prev_sig and curr_sig != ("", "", ""):
+        repeated = curr_sig == prev_sig and curr_sig != ("", "", "")
+        if repeated and same_args:
+            repeated = _same_call(prev, curr)
+        if repeated:
             run_length += 1
             if run_length >= 3:
                 retries += 1
@@ -859,7 +894,7 @@ def _count_blind_retries(states: List["State"]) -> int:
     return retries
 
 
-def compute_coherence_score(states: List["State"]) -> float:
+def compute_coherence_score(states: List["State"], same_args: bool = False) -> float:
     """Compute a trajectory coherence score from labeled states.
 
     Measures how *progressive* a trajectory is: does the agent move
@@ -880,6 +915,9 @@ def compute_coherence_score(states: List["State"]) -> float:
     ----------
     states : list[State]
         States sorted by step, each having ``intent_stage`` set.
+    same_args : bool
+        Count a repeated step as a blind retry only when its tool arguments
+        are the same too. Off by default: same tool, file and stage is enough.
 
     Returns
     -------
@@ -912,7 +950,7 @@ def compute_coherence_score(states: List["State"]) -> float:
         progress_ratio = forward / total_directed
 
     # Penalise blind retries — consecutive identical (tool, file, stage) triples
-    retries = _count_blind_retries(states)
+    retries = _count_blind_retries(states, same_args)
     total_transitions = len(transitions)
     retry_ratio = retries / total_transitions if total_transitions > 0 else 0.0
 

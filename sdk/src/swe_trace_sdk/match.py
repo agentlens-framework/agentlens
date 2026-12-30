@@ -445,6 +445,7 @@ def run(
     use_llm: bool = False,
     gt_strategy: str = "best_match",
     max_paths: int = 50,
+    retries_same_args: bool = False,
 ) -> MatchResult:
     """Match *candidate* against *ground_truth*.
 
@@ -471,6 +472,9 @@ def run(
         denominator, enabling fairer cross-agent comparison.
     max_paths : int
         Cap on the ground-truth paths enumerated (default 50).
+    retries_same_args : bool
+        In the coherence score, count a repeated step as a blind retry only
+        when its tool arguments are the same too (default False).
 
     Returns
     -------
@@ -629,7 +633,7 @@ def run(
     wf_sim = _wf_similarity(cand_fp, gt_fp)
 
     # ── Trajectory coherence (candidate self-score) ───────────────
-    coherence = compute_coherence_score(list(cand_seq))
+    coherence = compute_coherence_score(list(cand_seq), same_args=retries_same_args)
 
     # ── Temporal stage profile divergence (candidate vs GT) ───────
     temporal_profile = compute_temporal_profile_divergence(

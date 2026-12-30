@@ -242,5 +242,84 @@ class DraftV13Tests(unittest.TestCase):
         self.assertIs(scoring.restage(no_edit), no_edit)
 
 
+class DraftV14Tests(unittest.TestCase):
+    """Draft version 1.4: a blind retry is the same call again, not another command."""
+
+    def retries(self, calls, same_args):
+        from swe_trace_sdk.intent import _count_blind_retries
+        steps = TerminalActionsTests.steps(TerminalActionsTests.trace(calls))
+        return _count_blind_retries(steps, same_args=same_args)
+
+    def test_different_commands_are_not_retries(self):
+        calls = [("run_in_terminal", {"command": c}, "ok") for c in ("grep -rn foo lib", "grep -rn bar lib", "grep -rn baz lib")]
+        self.assertEqual(self.retries(calls, same_args=False), 1)      # versions up to 1.3
+        self.assertEqual(self.retries(calls, same_args=True), 0)
+
+    def test_the_same_command_again_is_a_retry(self):
+        calls = [("run_in_terminal", {"command": "python -m pytest -q"}, "1 failed")] * 4
+        self.assertEqual(self.retries(calls, same_args=False), 2)
+        self.assertEqual(self.retries(calls, same_args=True), 2)
+
+    def test_reading_on_in_a_file_is_not_a_retry(self):
+        calls = [("read_file", {"filePath": "/pkg/a.py", "startLine": a, "endLine": a + 99}, "text") for a in (1, 101, 201)]
+        self.assertEqual(self.retries(calls, same_args=True), 0)
+
+    def test_shell_edits_without_their_text_are_not_retries(self):
+        calls = [("replace_string_in_file", {"filePath": "/pkg/a.py"}, "")] * 3
+        self.assertEqual(self.retries(calls, same_args=False), 1)
+        self.assertEqual(self.retries(calls, same_args=True), 0)
+
+    def test_the_same_command_in_another_directory_is_not_a_retry(self):
+        import scoring
+        from swe_trace_sdk.intent import _count_blind_retries
+
+        def retries(commands_run):
+            tr = scoring._prepare("v1.4", TerminalActionsTests.trace([("run_in_terminal", {"command": c}, "ok") for c in commands_run]))
+            return _count_blind_retries(TerminalActionsTests.steps(tr), same_args=True)
+
+        self.assertEqual(retries([f"cd /testbed/{d} && python -m pytest -q" for d in ("a", "b", "c")]), 0)
+        self.assertEqual(retries(["cd /testbed/a && python -m pytest -q"] * 3), 1)
+        self.assertEqual(retries(["python -m pytest -q", "cd /testbed/b", "python -m pytest -q", "cd /testbed/c", "python -m pytest -q"]), 0)
+        self.assertEqual(retries([f"SEED={n} python -m pytest -q" for n in (1, 2, 3)]), 0)
+        self.assertEqual(retries([f"cd /tmp/{d} && python -m pytest -q" for d in ("a", "b", "c")]), 0)
+        self.assertEqual(retries(["cd /tmp/a && python -m pytest -q"] * 3), 1)
+        self.assertEqual(retries(["cd $DIR && python -m pytest -q"] * 3), 0)            # the directory cannot be told
+
+    def test_other_arguments_count_and_notes_do_not(self):
+        import scoring
+        from swe_trace_sdk.intent import _count_blind_retries
+
+        def retries(command, **changing):
+            calls = [("run_in_terminal", {"command": command, **{k: v[i] for k, v in changing.items()}}, "ok") for i in range(3)]
+            tr = scoring._prepare("v1.4", TerminalActionsTests.trace(calls))
+            return _count_blind_retries(TerminalActionsTests.steps(tr), same_args=True)
+
+        for command in ("cd /testbed && python -m pytest -q", "python -m pytest -q"):
+            self.assertEqual(retries(command, timeout=(60, 120, 240)), 0)
+            self.assertEqual(retries(command, timeout=(60, 60, 60)), 1)
+            self.assertEqual(retries(command, thought=("try", "again", "once more")), 1)
+
+    def test_directories_count_in_the_v14_score(self):
+        import scoring
+
+        def score(version, dirs):
+            calls = [("replace_string_in_file", {"filePath": "/pkg/a.py", "oldString": "a", "newString": "b"}, "edited")]
+            calls += [("run_in_terminal", {"command": f"cd /testbed/{d} && python -m pytest -q"}, "1 passed") for d in dirs]
+            tr = TerminalActionsTests.trace(calls)
+            return scoring.reference_score(version, tr, scoring.build_reference(version, [tr, tr]), True)
+
+        self.assertGreater(score("v1.4", ("a", "b", "c")), score("v1.4", ("a", "a", "a")))
+        self.assertEqual(score("v1.3", ("a", "b", "c")), score("v1.3", ("a", "a", "a")))
+
+    def test_only_v14_changes_the_score(self):
+        import scoring
+        tr = TerminalActionsTests.trace(
+            [("run_in_terminal", {"command": f"grep -rn {w} lib"}, "ok") for w in ("a", "b", "c", "d")]
+            + [("replace_string_in_file", {"filePath": "/pkg/a.py", "oldString": "a", "newString": "b"}, "edited"),
+               ("run_in_terminal", {"command": "python -m pytest -q"}, "1 passed")])
+        score = {v: scoring.reference_score(v, tr, scoring.build_reference(v, [tr, tr]), True) for v in ("v1.3", "v1.4")}
+        self.assertGreater(score["v1.4"], score["v1.3"])
+
+
 if __name__ == "__main__":
     unittest.main()

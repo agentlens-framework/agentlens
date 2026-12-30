@@ -41,6 +41,12 @@ Both versions match a run against reference PTAs built from the same donor runs
          an agent groups its commands into tool calls, and how it spells
          the interpreter, then no longer changes which steps match.
 
+  v1.4   (draft) as v1.3, with blind retries counted only for the same call: three
+         or more steps in a row with the same tool, file, stage and arguments,
+         run as the same command in the same directory.
+         Up to v1.3 the arguments are ignored, so three different commands in a
+         row count as a retry, which lowers coherence.
+
 Usage:
     reference = build_reference(version, donor_traces, task)
     parts = score_parts(version, candidate, reference, passed)   # {"quality", "reference", "location"}
@@ -55,14 +61,14 @@ from dataclasses import dataclass, field
 from swe_trace_sdk import match, trace as trace_api
 from swe_trace_sdk._generator import TraceGenerator
 from swe_trace_sdk.equivalence import StateEquivalence
-from swe_trace_sdk.intent import label_trace_intents
+from swe_trace_sdk.intent import call_args, label_trace_intents
 from swe_trace_sdk.models import LogEntry, Trace, Transition
 
 import commands
 import edits
 
-VERSIONS = ("v1", "v1.1", "v1.2", "v1.3")
-CORE_VERSIONS = ("v1.1", "v1.2", "v1.3")       # matched against a consensus core, with edit location
+VERSIONS = ("v1", "v1.1", "v1.2", "v1.3", "v1.4")
+CORE_VERSIONS = ("v1.1", "v1.2", "v1.3", "v1.4")       # matched against a consensus core, with edit location
 CORE_MIN_DONORS = 2
 CORE_MAX_PATHS = 200
 LOCATION_WEIGHT = 0.25
@@ -165,12 +171,13 @@ def _shell_edits(action: str, shell: commands.Shell) -> list[tuple[str, dict]]:
     return out
 
 
-def _command_actions(command: str, output, shell: commands.Shell, shell_edits: bool = False) -> list[tuple[str, dict, object]]:
-    """[(tool, args, output)] for one terminal command, following cd in shell; with shell_edits (draft v1.3), an
+def _command_actions(command: str, output, shell: commands.Shell, shell_edits: bool = False) -> list[tuple[str, dict, object, tuple]]:
+    """[(tool, args, output, call)] for one terminal command, following cd in shell, where call is the working
+    directory and the command as written (blind retries compare it); with shell_edits (draft v1.3), an
     action that writes repository source files becomes edit steps."""
     segments = commands.split_command(command)
     if segments is None:                 # a command that cannot be parsed stays one step
-        return [("run_in_terminal", {"command": commands.normalize(command)}, output)]
+        return [("run_in_terminal", {"command": commands.normalize(command)}, output, (shell.where, command.strip()))]
     actions, headers, pending = [], [], ""
     for seg in segments:
         if commands.is_setup(seg):
@@ -183,17 +190,17 @@ def _command_actions(command: str, output, shell: commands.Shell, shell_edits: b
         written = _shell_edits(action, shell) if shell_edits else []
         if written:
             for k, (tool, args) in enumerate(written):
-                actions.append((tool, args))
+                actions.append((tool, args, (shell.where, seg)))
                 headers.append(pending if k == 0 else "")
             pending = ""
             continue
         view = commands.file_view(action, shell.cwd)
-        actions.append(("read_file", view) if view else ("run_in_terminal", {"command": action}))
+        actions.append((*(("read_file", view) if view else ("run_in_terminal", {"command": action})), (shell.where, seg)))
         headers.append(pending)
         pending = ""
     if not actions:
         return []
-    return [(tool, args, out) for (tool, args), out in zip(actions, _split_output(output, headers))]
+    return [(tool, args, out, call) for (tool, args, call), out in zip(actions, _split_output(output, headers))]
 
 
 def terminal_actions(tr: Trace, shell_edits: bool = False) -> Trace:
@@ -211,11 +218,13 @@ def terminal_actions(tr: Trace, shell_edits: bool = False) -> Trace:
         args = e.args or {}
         command = args.get("command") or ""
         if e.tool != "run_in_terminal" or e.kind != "toolCall" or not command.strip() or args.get("is_input"):
-            plan.append((s, None))
+            plan.append((s, None, None))
             continue
         actions = _command_actions(command, e.response, shell, shell_edits)
+        options = tuple(sorted((k, repr(v)) for k, v in call_args(s).items() if k != "command"))   # e.g. a timeout
+        actions = [(tool, args, output, (*call, options)) for tool, args, output, call in actions]
         same = len(actions) == 1 and actions[0][0] == "run_in_terminal" and actions[0][1]["command"] == command.strip()
-        plan.append((s, None if same else actions))
+        plan.append((s, None if same else actions, actions[0][3] if same else None))
         changed |= not same
     if not changed:
         return tr
@@ -227,16 +236,16 @@ def terminal_actions(tr: Trace, shell_edits: bool = False) -> Trace:
     out.add_state(prev)
     out.initial_state = prev.state_id
     step = 0
-    for s, actions in plan:
+    for s, actions, call in plan:
         e = s.log_entry
         if actions is None:
-            items = [(s, None)]
+            items = [(s, None, call)]
         else:
             items = [(None, LogEntry(id=f"{e.id}#{k}", kind=e.kind, raw_data=e.raw_data, index=e.index, tool=tool,
                                      args=dict(args),
-                                     response=output))
-                     for k, (tool, args, output) in enumerate(actions)]
-        for orig, entry in items:
+                                     response=output), call)
+                     for k, (tool, args, output, call) in enumerate(actions)]
+        for orig, entry, call in items:
             step += 1
             if orig is not None:
                 new = trace_api._copy_state(orig, orig.state_id)
@@ -246,6 +255,8 @@ def terminal_actions(tr: Trace, shell_edits: bool = False) -> Trace:
                 new.metadata = {**{k: v for k, v in (s.metadata or {}).items() if k != "is_terminal"}, **(new.metadata or {})}
             new.step = step
             new.metadata = {k: v for k, v in (new.metadata or {}).items() if k != "is_terminal"}
+            if call is not None:
+                new.metadata["call"] = call
             out.add_state(new)
             out.add_transition(Transition(f"t{step:05d}", prev.state_id, new.state_id,
                                           (new.log_entry.tool or new.log_entry.kind) if new.log_entry else "unknown_tool",
@@ -302,7 +313,7 @@ def restage(tr: Trace) -> Trace:
 def _prepare(version: str, tr: Trace) -> Trace:
     """A trace as the version compares it: terminal labels by their first real command; from v1.2 one terminal
     action per step; in draft v1.3 also shell edits as edit steps and stages set by the first source edit."""
-    if version == "v1.3":
+    if version in ("v1.3", "v1.4"):
         return normalize_terminal_labels(restage(terminal_actions(tr, shell_edits=True)))
     return normalize_terminal_labels(terminal_actions(tr) if version == "v1.2" else tr)
 
@@ -414,7 +425,8 @@ def reference_score(version: str, candidate: Trace, ref: Reference, passed: bool
         result = match.run(candidate, ref.merged, use_llm=False)
         return float(match.quality_assessment(result, candidate, ref.merged, passed=passed).quality_score)
     if version in CORE_VERSIONS:
-        m = match.run(_prepare(version, candidate), ref.core, use_llm=False, max_paths=CORE_MAX_PATHS).metrics
+        m = match.run(_prepare(version, candidate), ref.core, use_llm=False, max_paths=CORE_MAX_PATHS,
+                      retries_same_args=version == "v1.4").metrics
         free = (0.25 * m.coverage_percent + 25 * m.coherence_score + 18 * m.stage_completeness
                 + 12 * m.workflow_similarity + 0.10 * m.f1_score) / 0.9
         return round(max(0.0, min(100.0, free)), 1)
