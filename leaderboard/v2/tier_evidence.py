@@ -93,18 +93,21 @@ def rate(items: list[dict], tier: str, label: str, weight: str = "") -> float:
     return num / den if den else float("nan")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
-    ap.add_argument("--validation", type=Path, default=HERE.parent / "v2_research" / "validation")
-    ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json")
-    args = ap.parse_args()
-    rows = evaluate_v2.read(args.scores)
-    th = evaluate_v2.anchored_cutoffs(rows)
+def load(scores: Path, validation: Path, th: dict | None = None) -> dict:
+    """The v1 runs with evidence, scored under v2: {"rows", "th", "runs", "judged", "tested"}.
+
+    runs     each passing v1 run with a score: task, model, mean score q, its score in each draw (q_draws), and its
+             share of draws in each tier under th (default: the anchored cutoffs)
+    judged   the runs both judges rated: rating (mean), ratings (per judge), bad (rating <= 2.5), stratum, and w, the
+             weight that restores the sampled strata (40 runs per version 1.1 tier) to their real sizes
+    tested   the passing patches both differential test sets judge: wrong (either set), wrong_g, wrong_c
+    """
+    rows = evaluate_v2.read(scores)
+    th = th or evaluate_v2.anchored_cutoffs(rows)
     v1 = [r for r in rows if r["source"] == "v1"]
     steady = steadiness(v1, "run", "task", "model")
 
-    # each passing v1 run: mean score, and its share of draws in each v2 tier
+    # each passing v1 run: mean score, score per draw, and its share of draws in each v2 tier
     per = defaultdict(list)
     for r in v1:
         if r["passed"] == "True" and r["quality_score"] != "":
@@ -115,12 +118,13 @@ def main() -> None:
         for r in rs:
             tiers[tier_of(float(r["quality_score"]), r["location_score"], steady[(r["model"], r["task"])], th)] += 1 / len(rs)
         runs[rid] = {"run": rid, "task": rs[0]["task"], "model": rs[0]["model"], "tiers": tiers,
-                     "q": mean(float(r["quality_score"]) for r in rs)}
+                     "q": mean(float(r["quality_score"]) for r in rs),
+                     "q_draws": {str(r["draw"]): float(r["quality_score"]) for r in rs}}
 
     # blind review: ratings of both judges, and weights that restore the sampled strata to their real sizes
-    key = {k["sample_id"]: k for k in json.loads((args.validation / "judge_key.json").read_text())}
+    key = {k["sample_id"]: k for k in json.loads((validation / "judge_key.json").read_text())}
     ratings = defaultdict(dict)
-    for f in glob.glob(str(args.validation / "labels" / "*" / "*.json")):
+    for f in glob.glob(str(validation / "labels" / "*" / "*.json")):
         judge = Path(f).parent.name
         for x in json.loads(Path(f).read_text()):
             ratings[x["sample_id"]][judge] = float(x["score"])
@@ -138,12 +142,34 @@ def main() -> None:
     for sid, k in key.items():
         if len(ratings[sid]) == 2 and k["trajectory_id"] in runs:
             rating = mean(ratings[sid].values())
-            judged.append({**runs[k["trajectory_id"]], "stratum": k["tier_v11"], "rating": rating, "bad": rating <= 2.5})
+            judged.append({**runs[k["trajectory_id"]], "stratum": k["tier_v11"], "rating": rating,
+                           "ratings": dict(ratings[sid]), "bad": rating <= 2.5})
     sampled = defaultdict(int)
     for x in judged:
         sampled[x["stratum"]] += 1
     for x in judged:
         x["w"] = frame[x["stratum"]] / sampled[x["stratum"]]
+
+    # differential tests: patches both test sets can judge
+    def wrong(path: Path) -> dict:
+        with path.open(newline="", encoding="utf-8") as f:
+            return {r["trajectory_id"]: int(r["fails_issue"]) > 0 for r in csv.DictReader(f)
+                    if r["kind"] == "baseline" and int(r["issue_tests"]) > 0}
+    g, c = wrong(validation / "diffsummary.csv"), wrong(validation / "diffsummary_claude.csv")
+    tested = [{**runs[t], "w": 1.0, "wrong": g[t] or c[t], "wrong_g": g[t], "wrong_c": c[t]}
+              for t in sorted(set(g) & set(c)) if t in runs]
+    return {"rows": rows, "th": th, "runs": runs, "judged": judged, "tested": tested}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
+    ap.add_argument("--validation", type=Path, default=HERE.parent / "v2_research" / "validation")
+    ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json")
+    args = ap.parse_args()
+    d = load(args.scores, args.validation)
+    rows, th, runs, judged, tested = d["rows"], d["th"], d["runs"], d["judged"], d["tested"]
+    v1 = [r for r in rows if r["source"] == "v1"]
 
     def youden(xs: list[dict]) -> float:
         bad_w = sum(x["w"] for x in xs if x["bad"])
@@ -152,14 +178,6 @@ def main() -> None:
             return float("nan")
         return max(range(40, 90), key=lambda c: (sum(x["w"] for x in xs if x["bad"] and x["q"] < c) / bad_w
                                                  - sum(x["w"] for x in xs if not x["bad"] and x["q"] < c) / good_w, -c))
-
-    # differential tests: patches both test sets can judge
-    def wrong(path: Path) -> dict:
-        with path.open(newline="", encoding="utf-8") as f:
-            return {r["trajectory_id"]: int(r["fails_issue"]) > 0 for r in csv.DictReader(f)
-                    if r["kind"] == "baseline" and int(r["issue_tests"]) > 0}
-    g, c = wrong(args.validation / "diffsummary.csv"), wrong(args.validation / "diffsummary_claude.csv")
-    tested = [{**runs[t], "wrong": g[t] or c[t], "wrong_g": g[t], "wrong_c": c[t]} for t in sorted(set(g) & set(c)) if t in runs]
 
     rng = random.Random(0)
     out = {

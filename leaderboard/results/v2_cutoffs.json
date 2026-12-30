@@ -1,0 +1,537 @@
+{
+ "lr_min": 2.0,
+ "analyses": {
+  "ideal_judged": {
+   "label": "ideal_judged",
+   "runs": 141,
+   "positives": 60,
+   "prevalence": 0.3964,
+   "cutoff": 81.6231,
+   "cutoff_interval": [
+    75.646,
+    95.6709
+   ],
+   "slope_expected_share": 0.918,
+   "changepoint": 76,
+   "youden": 76,
+   "auroc": 0.6279,
+   "auroc_interval": [
+    0.4141,
+    0.8423
+   ],
+   "at_cutoff": {
+    "n_in": 11,
+    "n_out": 130,
+    "rate_in": 0.9586,
+    "rate_out": 0.3608,
+    "relative_risk": 2.6569,
+    "sensitivity": 0.1441,
+    "specificity": 0.9959,
+    "lr_positive": 35.2936,
+    "lr_negative": 0.8594,
+    "relative_risk_interval": [
+     1.779,
+     4.3325
+    ]
+   },
+   "leave_one_model_out": {
+    "cutoffs": {
+     "gemini-2.5-pro": 85.0159,
+     "gpt-4.1": 83.6123,
+     "gpt-4o": 78.8506,
+     "gpt-5.2-codex": 83.3315,
+     "gpt-5.3-codex": 85.0209,
+     "opus-4.5": 81.3095,
+     "opus-4.6": 78.0288,
+     "sonnet-4.5": 81.601
+    },
+    "spread": [
+     78.0288,
+     85.0209
+    ],
+    "held_out": {
+     "n_in": 9,
+     "n_out": 132,
+     "rate_in": 0.5539,
+     "rate_out": 0.3869,
+     "relative_risk": 1.4317,
+     "sensitivity": 0.0798,
+     "specificity": 0.9578,
+     "lr_positive": 1.8905,
+     "lr_negative": 0.9607
+    }
+   },
+   "calibration": [
+    {
+     "band": [
+      0,
+      60
+     ],
+     "runs": 22,
+     "observed": 0.0871,
+     "fitted": 0.1442
+    },
+    {
+     "band": [
+      60,
+      65
+     ],
+     "runs": 20,
+     "observed": 0.627,
+     "fitted": 0.249
+    },
+    {
+     "band": [
+      65,
+      70
+     ],
+     "runs": 16,
+     "observed": 0.3755,
+     "fitted": 0.3099
+    },
+    {
+     "band": [
+      70,
+      75
+     ],
+     "runs": 34,
+     "observed": 0.2997,
+     "fitted": 0.4038
+    },
+    {
+     "band": [
+      75,
+      80
+     ],
+     "runs": 33,
+     "observed": 0.4853,
+     "fitted": 0.4871
+    },
+    {
+     "band": [
+      80,
+      101
+     ],
+     "runs": 16,
+     "observed": 0.6991,
+     "fitted": 0.5971
+    }
+   ],
+   "robustness": {
+    "judge opus (5)": 87.535,
+    "judge sonnet (5)": 81.1425,
+    "draw 1": 83.1569,
+    "draw 2": 89.97,
+    "draw 3": 85.1243,
+    "draw 4": 87.7237,
+    "draw 42": 88.7451
+   }
+  },
+  "lucky_wrong_patch": {
+   "label": "lucky_wrong_patch",
+   "runs": 848,
+   "positives": 133,
+   "prevalence": 0.1568,
+   "cutoff": 61.0276,
+   "cutoff_interval": [
+    27.4558,
+    65.4736
+   ],
+   "slope_expected_share": 0.96,
+   "changepoint": 65,
+   "youden": 72,
+   "auroc": 0.6006,
+   "auroc_interval": [
+    0.4826,
+    0.7225
+   ],
+   "at_cutoff": {
+    "n_in": 47,
+    "n_out": 801,
+    "rate_in": 0.4043,
+    "rate_out": 0.1423,
+    "relative_risk": 2.8404,
+    "sensitivity": 0.1429,
+    "specificity": 0.9608,
+    "lr_positive": 3.648,
+    "lr_negative": 0.8921,
+    "relative_risk_interval": [
+     0.5305,
+     6.6091
+    ]
+   },
+   "leave_one_model_out": {
+    "cutoffs": {
+     "gemini-2.5-pro": 62.1527,
+     "gpt-4.1": 60.4092,
+     "gpt-4o": 61.2602,
+     "gpt-5.2-codex": 60.9372,
+     "gpt-5.3-codex": 60.2035,
+     "opus-4.5": 58.2786,
+     "opus-4.6": 63.7739,
+     "sonnet-4.5": 59.8465
+    },
+    "spread": [
+     58.2786,
+     63.7739
+    ],
+    "held_out": {
+     "n_in": 55,
+     "n_out": 793,
+     "rate_in": 0.3455,
+     "rate_out": 0.1438,
+     "relative_risk": 2.403,
+     "sensitivity": 0.1429,
+     "specificity": 0.9497,
+     "lr_positive": 2.8373,
+     "lr_negative": 0.9026
+    }
+   },
+   "calibration": [
+    {
+     "band": [
+      0,
+      60
+     ],
+     "runs": 40,
+     "observed": 0.45,
+     "fitted": 0.3766
+    },
+    {
+     "band": [
+      60,
+      65
+     ],
+     "runs": 56,
+     "observed": 0.2143,
+     "fitted": 0.2483
+    },
+    {
+     "band": [
+      65,
+      70
+     ],
+     "runs": 119,
+     "observed": 0.1261,
+     "fitted": 0.1916
+    },
+    {
+     "band": [
+      70,
+      75
+     ],
+     "runs": 332,
+     "observed": 0.1536,
+     "fitted": 0.1478
+    },
+    {
+     "band": [
+      75,
+      80
+     ],
+     "runs": 229,
+     "observed": 0.1179,
+     "fitted": 0.1145
+    },
+    {
+     "band": [
+      80,
+      101
+     ],
+     "runs": 72,
+     "observed": 0.1389,
+     "fitted": 0.0825
+    }
+   ],
+   "robustness": {
+    "gpt-5.6-sol tests": 59.7266,
+    "Claude tests": 64.6713,
+    "draw 1": 57.6494,
+    "draw 2": 59.4019,
+    "draw 3": 57.9169,
+    "draw 4": 49.8255,
+    "draw 42": 45.3604
+   }
+  },
+  "lucky_judged": {
+   "label": "lucky_judged",
+   "runs": 141,
+   "positives": 15,
+   "prevalence": 0.087,
+   "cutoff": 60.8933,
+   "cutoff_interval": [
+    45.2289,
+    67.6206
+   ],
+   "slope_expected_share": 0.999,
+   "changepoint": 71,
+   "youden": 71,
+   "auroc": 0.7831,
+   "auroc_interval": [
+    0.6423,
+    0.9092
+   ],
+   "at_cutoff": {
+    "n_in": 24,
+    "n_out": 117,
+    "rate_in": 0.1276,
+    "rate_out": 0.0837,
+    "relative_risk": 1.5241,
+    "sensitivity": 0.1101,
+    "specificity": 0.9283,
+    "lr_positive": 1.5346,
+    "lr_negative": 0.9587,
+    "relative_risk_interval": [
+     0.463,
+     13.9889
+    ]
+   },
+   "leave_one_model_out": {
+    "cutoffs": {
+     "gemini-2.5-pro": 57.6042,
+     "gpt-4.1": 60.3573,
+     "gpt-4o": 60.9669,
+     "gpt-5.2-codex": 61.1417,
+     "gpt-5.3-codex": 64.0681,
+     "opus-4.5": 60.6,
+     "opus-4.6": 61.4397,
+     "sonnet-4.5": 60.4766
+    },
+    "spread": [
+     57.6042,
+     64.0681
+    ],
+    "held_out": {
+     "n_in": 27,
+     "n_out": 114,
+     "rate_in": 0.1365,
+     "rate_out": 0.0828,
+     "relative_risk": 1.6489,
+     "sensitivity": 0.1226,
+     "specificity": 0.9261,
+     "lr_positive": 1.6593,
+     "lr_negative": 0.9474
+    }
+   },
+   "calibration": [
+    {
+     "band": [
+      0,
+      60
+     ],
+     "runs": 22,
+     "observed": 0.1141,
+     "fitted": 0.2775
+    },
+    {
+     "band": [
+      60,
+      65
+     ],
+     "runs": 20,
+     "observed": 0.0513,
+     "fitted": 0.1402
+    },
+    {
+     "band": [
+      65,
+      70
+     ],
+     "runs": 16,
+     "observed": 0.2382,
+     "fitted": 0.1053
+    },
+    {
+     "band": [
+      70,
+      75
+     ],
+     "runs": 34,
+     "observed": 0.0784,
+     "fitted": 0.07
+    },
+    {
+     "band": [
+      75,
+      80
+     ],
+     "runs": 33,
+     "observed": 0.0044,
+     "fitted": 0.0495
+    },
+    {
+     "band": [
+      80,
+      101
+     ],
+     "runs": 16,
+     "observed": 0.0,
+     "fitted": 0.0311
+    }
+   ],
+   "robustness": {
+    "judge opus (<= 2)": 60.7186,
+    "judge sonnet (<= 2)": 61.6294,
+    "draw 1": 40.2484,
+    "draw 2": 57.6252,
+    "draw 3": 58.392,
+    "draw 4": 59.9582,
+    "draw 42": 59.5835
+   }
+  },
+  "ideal_judged_unweighted": {
+   "label": "ideal_judged_unweighted",
+   "runs": 141,
+   "positives": 60,
+   "prevalence": 0.4255,
+   "cutoff": 78.0659,
+   "cutoff_interval": [
+    74.8991,
+    90.0027
+   ],
+   "slope_expected_share": 0.999,
+   "changepoint": 76,
+   "youden": 75,
+   "auroc": 0.749,
+   "auroc_interval": [
+    0.626,
+    0.8486
+   ],
+   "at_cutoff": {
+    "n_in": 22,
+    "n_out": 119,
+    "rate_in": 0.8182,
+    "rate_out": 0.3529,
+    "relative_risk": 2.3182,
+    "sensitivity": 0.3,
+    "specificity": 0.9506,
+    "lr_positive": 6.075,
+    "lr_negative": 0.7364,
+    "relative_risk_interval": [
+     1.6875,
+     3.636
+    ]
+   },
+   "leave_one_model_out": {
+    "cutoffs": {
+     "gemini-2.5-pro": 77.7818,
+     "gpt-4.1": 80.6934,
+     "gpt-4o": 76.6742,
+     "gpt-5.2-codex": 78.4932,
+     "gpt-5.3-codex": 79.7925,
+     "opus-4.5": 77.6573,
+     "opus-4.6": 76.8753,
+     "sonnet-4.5": 77.712
+    },
+    "spread": [
+     76.6742,
+     80.6934
+    ],
+    "held_out": {
+     "n_in": 23,
+     "n_out": 118,
+     "rate_in": 0.7391,
+     "rate_out": 0.3644,
+     "relative_risk": 2.0283,
+     "sensitivity": 0.2833,
+     "specificity": 0.9259,
+     "lr_positive": 3.825,
+     "lr_negative": 0.774
+    }
+   },
+   "calibration": [
+    {
+     "band": [
+      0,
+      60
+     ],
+     "runs": 22,
+     "observed": 0.2273,
+     "fitted": 0.1296
+    },
+    {
+     "band": [
+      60,
+      65
+     ],
+     "runs": 20,
+     "observed": 0.25,
+     "fitted": 0.2706
+    },
+    {
+     "band": [
+      65,
+      70
+     ],
+     "runs": 16,
+     "observed": 0.375,
+     "fitted": 0.3563
+    },
+    {
+     "band": [
+      70,
+      75
+     ],
+     "runs": 34,
+     "observed": 0.2353,
+     "fitted": 0.471
+    },
+    {
+     "band": [
+      75,
+      80
+     ],
+     "runs": 33,
+     "observed": 0.697,
+     "fitted": 0.5696
+    },
+    {
+     "band": [
+      80,
+      101
+     ],
+     "runs": 16,
+     "observed": 0.8125,
+     "fitted": 0.7016
+    }
+   ],
+   "robustness": {
+    "draw 1": 80.9615,
+    "draw 2": 79.8511,
+    "draw 3": 78.5062,
+    "draw 4": 82.4814,
+    "draw 42": 85.5256
+   }
+  }
+ },
+ "proposed": {
+  "lucky_max": 61,
+  "ideal_min": 82,
+  "wrong_by_band": [
+   [
+    19,
+    47
+   ],
+   [
+    110,
+    761
+   ],
+   [
+    4,
+    40
+   ]
+  ],
+  "wrong_trend_p": 0.0,
+  "fisher_wrong_lucky_vs_rest": 0.0,
+  "band_shares_v1": [
+   0.0572,
+   0.8961,
+   0.0467
+  ],
+  "band_shares_v2": [
+   0.0168,
+   0.9747,
+   0.0085
+  ]
+ }
+}
