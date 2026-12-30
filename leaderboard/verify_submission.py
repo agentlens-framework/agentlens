@@ -310,7 +310,8 @@ def verify_one(sub: Path, archive: Path | None, max_mb: int, log=print, tasks: s
             entries = build_v2.collect_entries()
         else:
             import build
-            entries = build.collect_entries()
+            version = meta.get("leaderboard_version", "v1")
+            entries = build.collect_entries(next(v for v in build.load_versions()["versions"] if v["id"] == version))
         me = next(e for e in entries if e["id"] == f"sub-{sub.name}")
         rep["rank"] = {"rank": me["rank"], "clean_pass": me["clean_pass_rank"], "quality": me["quality_rank"],
                        "pass": me["pass_rank"], "of": len(entries), "ideal": me["ideal"], "lucky": me["lucky"]}

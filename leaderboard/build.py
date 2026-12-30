@@ -1,8 +1,11 @@
-"""Build the AgentLens leaderboard pages from website/leaderboard.html.
+"""Build the AgentLens leaderboard pages from leaderboard/templates/ into website/.
 
 The current version (versions.json) is website/leaderboard.html; every earlier
 version gets its own page, website/leaderboard-<id>.html, built from the same
 template with that version's table, scoring method, and the changes made since.
+A version with "board": "v2" (AgentLens-Bench v2) is built by v2/build_v2.py:
+its board, its 47-task view (leaderboard-v2-47.html) and, when it is the current
+version, the scoring page (website/scoring.html).
 A "Versions" side panel links them all. For each version: baseline scores come from
 the version's scores file (written by score.py), and submitted agents from
 leaderboard/submissions/<name>/: metadata.json and scores.csv (written by
@@ -33,8 +36,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = protocol.ROOT
 VERSIONS = HERE / "versions.json"
 SUBMISSIONS = HERE / "submissions"
-PAGE = ROOT / "website" / "leaderboard.html"
-SCORING_PAGE = ROOT / "website" / "scoring.html"   # the step-by-step explainer of the current version
+TEMPLATE = HERE / "templates" / "leaderboard.html"            # every leaderboard page is built from it
+SCORING_TEMPLATE = HERE / "templates" / "scoring.html"         # the step-by-step explainer
+OUT = ROOT / "website"
+PAGE = OUT / "leaderboard.html"                                # the current version's page
+SCORING_PAGE = OUT / "scoring.html"                            # the explainer of the current version
 MODELS = HERE / "models.json"
 
 REPO_URL = "https://github.com/agentlens-framework/agentlens"
@@ -318,6 +324,8 @@ def collect_entries(version: dict | None = None, submissions_dir: Path = SUBMISS
     if version is None:
         versions = load_versions()
         version = next(v for v in versions["versions"] if v["id"] == versions["current"])
+    if version.get("board") == "v2":
+        raise SystemExit("version 2's entries come from v2/build_v2.py (collect_entries there)")
     annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
     models = json.loads(MODELS.read_text(encoding="utf-8"))
     th = version["thresholds"]
@@ -409,11 +417,20 @@ def page_name(version_id: str, current: bool) -> str:
     return "leaderboard.html" if current else f"leaderboard-{version_id}.html"
 
 
+def nav_items(v: dict, current_id: str) -> list[dict]:
+    """A version's entries in the versions side panel (version 2 has two pages: its board and its 47-task view)."""
+    current = v["id"] == current_id
+    if v.get("board") == "v2":
+        from v2 import build_v2
+        return build_v2.v2_nav(page_name(v["id"], current), current)
+    return [{"id": v["id"], "label": v["label"], "current": current, "url": page_name(v["id"], current)}]
+
+
 def main() -> None:
     versions = load_versions()
     ordered = versions["versions"]   # newest first
-    nav = [{"id": v["id"], "label": v["label"], "current": v["id"] == versions["current"],
-            "url": page_name(v["id"], v["id"] == versions["current"])} for v in ordered]
+    current_id = versions["current"]
+    nav = [item for v in ordered for item in nav_items(v, current_id)]
     common = {
         "benchmark": "AgentLens-Bench (47 SWE-bench Verified tasks)",
         "nav": nav,
@@ -424,19 +441,23 @@ def main() -> None:
         "reference": reference_info(),
     }
 
-    template = PAGE.read_text(encoding="utf-8")
+    template = TEMPLATE.read_text(encoding="utf-8")
     pattern = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
     if not pattern.search(template):
-        raise SystemExit(f"Data block not found in {PAGE}")
+        raise SystemExit(f"Data block not found in {TEMPLATE}")
     title = re.compile(r"<title>.*?</title>", re.S)
 
     written = []
     for i, v in enumerate(ordered):
-        current = v["id"] == versions["current"]
+        current = v["id"] == current_id
+        if v.get("board") == "v2":
+            from v2 import build_v2
+            written += build_v2.build_pages(OUT, nav, page_name(v["id"], current))
+            continue
         data = {
             **common,
             "view": {"id": v["id"], "label": v["label"], "current": current,
-                     "current_url": page_name(versions["current"], True)},
+                     "current_url": page_name(current_id, True)},
             "thresholds": v["thresholds"],
             "method": v["method"],
             "score_label": v.get("score_label", "Quality"),
@@ -451,21 +472,21 @@ def main() -> None:
         payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         page = pattern.sub(lambda m: m.group(1) + payload + m.group(3), template, count=1)
         page = title.sub(f"<title>AgentLens Leaderboard{'' if current else ' · ' + v['label']}</title>", page, count=1)
-        out = PAGE.parent / page_name(v["id"], current)
+        out = OUT / page_name(v["id"], current)
         out.write_text(page, encoding="utf-8")
-        written.append(f"{out.relative_to(ROOT)} ({v['id']}, {len(data['entries'])} entries)")
+        written.append(f"{out.relative_to(OUT)} ({v['id']}, {len(data['entries'])} entries)")
 
-    # The explainer page shows the current version's tier cutoffs and reference models
-    if SCORING_PAGE.exists():
-        cur = next(v for v in ordered if v["id"] == versions["current"])
+    # The explainer page shows the current version's tier cutoffs and reference models (version 2 writes its own)
+    cur = next(v for v in ordered if v["id"] == current_id)
+    if cur.get("board") != "v2":
         info = {"label": cur["label"], "thresholds": cur["thresholds"], "models": [m["name"] for m in common["reference"]["pool"]]}
         block = re.compile(r'(<script id="scoring-data" type="application/json">)(.*?)(</script>)', re.S)
-        text = SCORING_PAGE.read_text(encoding="utf-8")
+        text = SCORING_TEMPLATE.read_text(encoding="utf-8")
         if not block.search(text):
-            raise SystemExit(f"Data block not found in {SCORING_PAGE}")
+            raise SystemExit(f"Data block not found in {SCORING_TEMPLATE}")
         payload = json.dumps(info, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         SCORING_PAGE.write_text(block.sub(lambda m: m.group(1) + payload + m.group(3), text, count=1), encoding="utf-8")
-        written.append(f"{SCORING_PAGE.relative_to(ROOT)} ({cur['id']})")
+        written.append(f"{SCORING_PAGE.relative_to(OUT)} ({cur['id']})")
     print("Wrote " + ", ".join(written))
 
 

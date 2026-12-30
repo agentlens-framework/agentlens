@@ -59,7 +59,7 @@ FALSE = {"0", "false", "no", "fail", "failed", "unresolved"}
 SCORE_FIELDS = ["trajectory_id", "task_id", "passed", "draw", "quality_score"]
 PART_FIELDS = ["reference_score", "location_score"]
 SCORING_RULE = "baseline-reference-sets"   # part of submit.py's score-cache key; change it when the rule changes
-BOARDS = (CURRENT, "v2")                   # the leaderboard versions a submission can be scored for
+BOARDS = tuple(dict.fromkeys((CURRENT, "v2")))   # the leaderboard versions a submission can be scored for
 
 
 def board(version: str = CURRENT) -> dict:

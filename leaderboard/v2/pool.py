@@ -14,6 +14,9 @@ Each run is a dict:
 
 The era is not a fixed list: a model counts as older exactly when it has runs in AgentLens-Bench v1.
 
+load_table() reads the same runs, without their trace paths, from results/v2_runs.csv (written by write_table from the
+data folder), so the leaderboard can be built from the repository alone.
+
 Standard library only.
 """
 
@@ -66,3 +69,27 @@ def load(data: Path) -> list[dict]:
 def v1_tasks() -> set[str]:
     with V1_ANNOTATIONS.open(newline="", encoding="utf-8") as f:
         return {r["task_id"] for r in csv.DictReader(f)}
+
+
+RUNS_TABLE = HERE.parent / "results" / "v2_runs.csv"
+TABLE_FIELDS = ["id", "task", "model", "harness", "source", "passed", "steps"]
+
+
+def write_table(data: Path, path: Path = RUNS_TABLE) -> None:
+    """The runs, without their trace paths, for building the leaderboard without the data folder."""
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=TABLE_FIELDS)
+        w.writeheader()
+        for r in sorted(load(data), key=lambda r: r["id"]):
+            w.writerow({k: r[k] for k in TABLE_FIELDS})
+
+
+def load_table(path: Path = RUNS_TABLE) -> list[dict]:
+    with path.open(newline="", encoding="utf-8") as f:
+        runs = [{**r, "passed": r["passed"] == "True", "steps": int(r["steps"])} for r in csv.DictReader(f)]
+    older = {r["model"] for r in runs if r["source"] == "v1"}
+    for r in runs:
+        r["era"] = "older" if r["model"] in older else "newer"
+        r["family"] = family(r["model"])
+    return runs
+

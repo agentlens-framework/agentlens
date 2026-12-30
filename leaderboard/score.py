@@ -86,6 +86,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=1, help="parallel processes")
     args = ap.parse_args()
     info = version_info(args.version)
+    if info.get("board") == "v2":
+        raise SystemExit("Version 2 is scored by leaderboard/v2/score_v2.py, from the v2 runs (see leaderboard/v2/README.md)")
     refs = json.loads((HERE / info["references"]).read_text(encoding="utf-8"))
     by_task: dict[str, list[dict]] = defaultdict(list)
     for r in protocol.load_annotations():

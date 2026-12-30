@@ -1,40 +1,45 @@
-# AgentLens-Bench leaderboard · Version 1.3
+# AgentLens-Bench leaderboard · Version 2
 
-The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 47 tasks from **SWE-bench Verified** by **clean pass rate**: the share of all runs that pass and are not Lucky, i.e. that solve the task through a sound process. Next to it are the pass rate, the **process quality** (the average quality, 0–100, of each agent's passing runs with every task counting equally, comparing them with known-good runs of the same task), the share of Ideal, Solid and Lucky passes, and the share of **Unlucky fails** (failing runs that score in the Ideal band). Each earlier version keeps its own page, linked from the leaderboard's Versions panel; [`CHANGELOG.md`](CHANGELOG.md) lists what each version changed.
+The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from **SWE-bench Verified**. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI, or the harness you submit with), ranked by **clean pass rate**: the share of all runs that pass and are not Lucky, i.e. that solve the task through a sound process. Next to it are the pass rate, the **process quality** (the average quality, 0–100, of the entry's passing runs with every task counting equally, comparing them with known-good runs of the same task), the share of Ideal, Solid, Different route and Lucky passes, and the share of **Unlucky fails** (failing runs that score in the Ideal band). A second page ranks every model, the version 1 models included, on the 47 tasks of version 1, and the page compares the two harnesses on equal terms. Each earlier version keeps its own page, linked from the leaderboard's Versions panel; [`CHANGELOG.md`](CHANGELOG.md) lists what each version changed.
 
 ## What your agent is scored against
 
 You submit only your agent's runs.
 
-**Tasks:** 47 tasks from **SWE-bench Verified**, listed in [`agentlens-bench/annotations/tasks.csv`](../agentlens-bench/annotations/tasks.csv).
+**Tasks:** 100 tasks from **SWE-bench Verified**: the 47 of version 1 and 53 more. `python leaderboard/submit.py tasks` prints them.
 
-**References.** For each task, runs are compared with reference PTAs built from passing runs of that task by the 8 models below: 865 runs in total, all with the OpenHands harness. Each PTA is built from up to 5 of these runs (fewer on the few tasks with fewer passing runs).
+**References.** For each task, runs are compared with reference PTAs built from passing runs of that task by 12 models in both harnesses: 2,672 runs in total. Each PTA is built from up to 5 of these runs (fewer on the few tasks with fewer passing runs).
 
-| Model | Organization | Reference runs |
+| Model | Harness | Reference runs |
 |---|---|---|
-| Claude Opus 4.5 | Anthropic | 152 |
-| Claude Opus 4.6 | Anthropic | 149 |
-| Claude Sonnet 4.5 | Anthropic | 146 |
-| GPT-5.2-Codex | OpenAI | 121 |
-| Gemini 2.5 Pro | Google | 81 |
-| GPT-4.1 | OpenAI | 80 |
-| GPT-5.3-Codex | OpenAI | 80 |
-| GPT-4o | OpenAI | 56 |
+| Claude Opus 5.5 | OpenHands · GitHub Copilot CLI | 309 · 294 |
+| Claude Sonnet 5.5 | OpenHands · GitHub Copilot CLI | 242 · 244 |
+| GPT-6.3 Astra | OpenHands · GitHub Copilot CLI | 210 · 224 |
+| GPT-6.2 Sol | OpenHands · GitHub Copilot CLI | 212 · 213 |
+| GPT-5.3-Codex | OpenHands · GitHub Copilot CLI | 122 · 146 |
+| Claude Sonnet 4.5 | OpenHands | 86 |
+| Claude Opus 4.5 | OpenHands | 84 |
+| GPT-5.2-Codex | OpenHands | 73 |
+| Claude Opus 4.6 | OpenHands | 73 |
+| GPT-4.1 | OpenHands | 50 |
+| Gemini 2.5 Pro | OpenHands | 47 |
+| GPT-4o | OpenHands | 43 |
 
 **How your runs are scored:**
 - You only send your own agent's runs. They are never added to any reference, and you don't need to send any extra runs.
-- Each model on the table is compared with runs from the other models, not its own, because its own runs would make it look better than it is. (On two tasks that only one other model solved, 7 runs of Opus 4.5 and Sonnet 4.5 have to use a fallback reference that includes their own model's runs.)
-- Your runs are compared with each of the models' reference sets in turn (8 per task, or 7 on a few tasks), and the scores are averaged. So your agent is scored against the same references as the models already on the table.
-- This is repeated for five fixed random picks of reference runs, the same for everyone.
+- A model on the table is never compared with its own runs, in either harness, because its own runs would make it look better than it is.
+- The five runs of a reference follow fixed rules: one run per model before any model gives a second, older models (those in version 1) and newer ones taking turns, and the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task.
+- Your runs are compared with the reference set of each model on the table in turn, and the scores are averaged. So your agent is scored against the same references as the entries already on the table.
+- This is repeated for five fixed shuffles, the same for everyone; a run's score is the average of the five.
 
-Two files list the references:
-- [`references/v1.json`](references/v1.json) lists the exact runs in every PTA: under `by_model`, each baseline model's set (the runs it is scored against, and one of the sets a submission is scored against).
-- [`references/v1_summary.json`](references/v1_summary.json) lists, for each task, its reference runs by model and the size of its PTAs. The leaderboard page shows the same as a table.
+Two files hold the references:
+- [`references/v2.json`](references/v2.json) lists the exact runs in every reference set, with the SHA-256 of each run's trace.
+- The **reference pack** holds the traces of the version 2 reference runs (the version 1 ones are in [`agentlens-bench/`](../agentlens-bench)). `python leaderboard/v2/reference_pack.py fetch` downloads it from the release and checks every file.
 
 ## Submit your agent
 
 There are two ways in, and both end in the same pull request and the same checks:
-- **You haven't run the benchmark yet:** `run` runs your agent on the 47 tasks (step 2).
+- **You haven't run the benchmark yet:** `run` runs your agent on the 100 tasks (step 2).
 - **You already have the runs,** for example exports from an evaluation platform: `import` reads them and tells you exactly what is missing (step 2b).
 
 `python leaderboard/submit.py start` asks which one you need and walks you through to the pull request. Nobody has to send runs to a maintainer: CI checks every submission and re-runs every patch with the SWE-bench harness. A maintainer then approves the pull request, and it merges and appears on the leaderboard by itself.
@@ -46,17 +51,18 @@ There are two ways in, and both end in the same pull request and the same checks
 - The [GitHub CLI](https://cli.github.com/) (`gh auth login`) to open the pull request
 - `huggingface_hub` (`huggingface-cli login`) if you upload to Hugging Face
 
-### 1. Get the benchmark
+### 1. Get the benchmark and its references
 
 ```bash
 git clone https://github.com/agentlens-framework/agentlens
 cd agentlens
 pip install ./sdk
+python leaderboard/v2/reference_pack.py fetch
 ```
 
 ### 2. Run and score
 
-Agents run in the [OpenHands](https://github.com/OpenHands/benchmarks) harness, which the reference runs also used. Give `run` your model's LLM config:
+Your entry is your model in your harness. With [OpenHands](https://github.com/OpenHands/benchmarks), give `run` your model's LLM config:
 
 ```bash
 echo '{"model": "anthropic/claude-sonnet-4-5", "api_key": "sk-..."}' > llm.json
@@ -64,8 +70,8 @@ python leaderboard/submit.py run --openhands --llm-config llm.json --attempts 5 
 ```
 
 **What `run` does:**
-1. **Sets up OpenHands once.** It clones [OpenHands/benchmarks](https://github.com/OpenHands/benchmarks) at a pinned commit into `~/.cache/agentlens` and builds its Docker images for the 47 tasks.
-2. **Runs OpenHands on every task, once per attempt.** The leaderboard needs exactly 5 attempts (`--attempts 5`, the default), so every task has 5 runs. Each run gets at most 100 steps, the budget the reference runs had, and there are no retries. `--jobs` sets how many tasks run in parallel.
+1. **Sets up OpenHands once.** It clones [OpenHands/benchmarks](https://github.com/OpenHands/benchmarks) at a pinned commit into `~/.cache/agentlens` and builds its Docker images for the 100 tasks.
+2. **Runs OpenHands on every task, once per attempt.** The leaderboard needs exactly 5 attempts (`--attempts 5`, the default), so every task has 5 runs. Each run gets at most 100 steps, the budget the OpenHands reference runs had, and there are no retries. `--jobs` sets how many tasks run in parallel.
 3. **Evaluates the patches** with the official SWE-bench Verified harness.
 4. **Scores the runs** with AgentLens and prints the result.
 
@@ -78,16 +84,10 @@ If it stops, run the same command again; finished attempts are kept.
 - `--workspace remote` uses the OpenHands remote runtime instead of local Docker. It needs `RUNTIME_API_KEY`.
 - `--openhands-dir` uses your own OpenHands/benchmarks checkout.
 
-Example output:
+At the end, `run` prints a line like:
 
 ```
-Building OpenHands Docker images for the 47 tasks (once) ...
-OpenHands, attempt 1 of 5: 47 tasks (max 100 steps each) ...
-  imported 47 of 47 runs into runs/attempt-1
-  ...
-attempt-1: evaluating 47 patches with the SWE-bench Verified harness
-  ...
-AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50.5% · pass rate 83.0% · quality 62.0 · Lucky 39.2% · Unlucky fail 0.0%
+AgentLens leaderboard, Version 2 · 500 runs on 100 tasks · clean pass rate … · pass rate … · quality … · Lucky … · Unlucky fail …
 ```
 
 Everything is kept under `runs/`:
@@ -103,7 +103,7 @@ python leaderboard/submit.py run --from-openhands attempt1/output.jsonl attempt2
 
 Both current OpenHands (the Software Agent SDK, V1 events) and older OpenHands (V0 trajectories) are read.
 
-**Other harnesses.** Give `run` the command that runs your agent on one task instead:
+**Other harnesses,** such as GitHub Copilot CLI or your own agent. Give `run` the command that runs your agent on one task instead:
 
 ```bash
 python leaderboard/submit.py run --attempts 5 -- python my_agent.py --instance {task_id} --out {output_dir}
@@ -189,36 +189,15 @@ python leaderboard/submit.py publish \
 python leaderboard/verify_submission.py verify leaderboard/submissions/my-agent --archive my-agent-trajectories.tar.gz
 ```
 
-### Version 2
-
-AgentLens-Bench v2 has 100 SWE-bench Verified tasks, and each entry is a model in a harness. Every command takes
-`--leaderboard v2`; the steps are the same as above:
-
-```bash
-python leaderboard/v2/reference_pack.py fetch                  # the version 2 reference runs, checked by SHA-256
-python leaderboard/submit.py run --leaderboard v2 --openhands --llm-config llm.json --attempts 5 --jobs 4
-python leaderboard/submit.py import exports/ --leaderboard v2  # or import runs you already have
-python leaderboard/submit.py publish --leaderboard v2 --name "My Agent" --upload hf:your-name/agentlens-runs
-```
-
-- **Tasks:** `python leaderboard/submit.py tasks --leaderboard v2` prints the 100 task ids; every task needs 5 runs.
-- **Harness:** `metadata.json` records it (`harness`: `openhands`, `copilot-cli`, or your harness's name), and the
-  board lists your entry under it. OpenHands runs keep the reference runs' step budget of 100.
-- **Scoring:** each run is scored against the board models' version 2 reference sets (each drawn without one
-  model's runs, from every model and both harnesses), as the entries on the board are, under five draws. Each run gets
-  one tier from its quality score averaged over the draws ([`v2/README.md`](v2/README.md)).
-- **CI** checks and scores a submission for the version its `metadata.json` names, and also rejects runs that copy a
-  version 2 reference run.
-
 ## How scores are computed
 
 Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five passing runs of that task.
-- **Which runs:** a baseline model is scored only against runs from other models (the first five of each draw's shuffled order that are not its own), so no model is compared against its own runs. The exception is the fallback rule: when fewer than 2 runs from other models pass a task, the run is scored against the other passing runs of that task, its own model's included (7 runs, on astropy-13236 and seaborn-3069; flagged in each model's details). A submitted run is scored against each baseline model's reference set with at least 2 runs, in turn, and the scores are averaged (`protocol.submission_references`); its sets are averaged within each draw, so every task still counts once. Submitters send only their own runs; they are never added to a reference.
-- **Scoring time:** a full submission is scored against up to 8 references per task and draw, about 20 CPU-minutes for 235 runs (about 2 minutes on 10 cores, 5 on a 4-core machine; `score_submission.py` uses every core). CI re-scores in the same time.
-- **Draws:** every run is scored under five fixed draws (seeds 42, 1, 2, 3, 4), and the leaderboard averages them.
-- **Where the rules are:** the donor lists for every draw, task and model are in [`references/v1.json`](references/v1.json); `protocol.py` defines the rules.
+- **Which runs:** a model on the table is scored only against runs from other models, in either harness ([`v2/references.py`](v2/references.py)): one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. The exception is the fallback rule: when fewer than 2 runs from other models pass a task, the reference also uses the model's own runs (flagged in each model's details). A task no model passes has no reference: its runs are not scored, and count as a pass (a clean one) or a fail.
+- **Your runs:** a submitted run is scored against the reference set of each model on the table, in turn, and the scores are averaged within each draw, so every task still counts once ([`v2/board.py`](v2/board.py)). Submitters send only their own runs; they are never added to a reference.
+- **Draws:** every run is scored under five fixed draws (seeds 42, 1, 2, 3, 4); a run's score is their average.
+- **Where the rules are:** the donor lists for every draw, task and model are in [`references/v2.json`](references/v2.json).
 
-**Version 1.3** ([`scoring.py`](scoring.py)): quality = 0.75 × reference match + 0.25 × edit location. Neither part includes the outcome.
+**Version 2** ([`scoring.py`](scoring.py)): quality = 0.75 × reference match + 0.25 × edit location. Neither part includes the outcome.
 - **Steps:** each tool call is a step, and each command of a terminal call that runs several is a step of its own, for the scored run and the reference runs alike ([`commands.py`](commands.py)).
   - A terminal call that runs several commands (joined with `&&`, `;` or line breaks) is one step per command. Each keeps its part of the output where the agent printed a header between them.
   - Changing directory, environment setup and printed headers are not steps. A loop, `if` block, pipeline or heredoc is one step.
@@ -227,6 +206,7 @@ Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five pas
   - A command that writes a repository source file (`sed -i`, `cat > file`, a redirect) is an edit of that file.
 - **Stages:** before a run's first change to the repository's source code, nothing counts as verification; a test run, a reproduction or a scratch script there is exploration.
 - **Reference match:** the AgentLens score without its outcome term, against the consensus core of the reference PTA, i.e. the steps that at least two of the (up to five) reference runs take. A step counts only if the runs took semantically equivalent steps (AgentLens' state equivalence, ignoring shell prefixes such as `cd`), and paths end where at least two runs end (where no path does, where any reference run ends). The run is compared with one path through the core: among the paths through the most intent stages, the one it matches best.
+- **Blind retries,** which lower coherence: three or more steps in a row with the same tool, file and stage that do the same thing again, in separate calls: the same kind of action on the same target (the same search, file view or script), or the same tool on the same file. Three different commands in a row are not a retry, and neither are the pieces of one chained command.
 - **Edit location** ([`edits.py`](edits.py)): how much of the closest **footprint** the run also changed, where a footprint is the set of functions one reference run changed.
   - Each function in the footprint counts 1 if the run edited it, 0.75 if the run edited a function that calls it or is called by it, and 0.5 for the same file.
   - The run takes its best footprint, so containing any known fix gives 100, and extra edits or combining approaches are never penalised.
@@ -234,13 +214,15 @@ Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five pas
   - Only reference runs are used, so no official solution is needed.
   - A run with no detected edit (or a task where no reference run made a detected edit) is scored on the reference match alone.
 
-Tiers: a passing run is **Ideal** at 79 and above, **Lucky** below 61, and **Solid** otherwise. A failing run is an **Unlucky fail** at 79 and above (it went about the fix well and still failed), **Partial-fail** from 58 to 79, and **Off-track** otherwise. Each tier is counted per draw and averaged.
+**Tiers:** each run gets one tier, from its quality score averaged over the draws. A passing run is **Ideal** at 76 and above and **Solid** from 65. Below 65 it is a **Different route** when it changed all the code one reference run changed (its best edit location over the draws is 100) on a task the entry passes in at least 80% of its runs, and **Lucky** otherwise. A failing run is an **Unlucky fail** at 76 and above (it went about the fix soundly and still failed), **Partial-fail** from 65 to 76, and **Off-track** otherwise.
 
-**Ranking:** the table is ordered by **clean pass rate**, the share of runs that pass and are not Lucky (per draw, averaged), shown with a 95% interval for re-running the same tasks.
+**How the cutoffs are set:** each tier is as wide as the evidence allows: the widest band in which being in the tier is at least twice as likely for runs that have the tier's property as for runs that do not, with a 95% interval above 1 ([`v2/cutoffs.py`](v2/cutoffs.py)). Lucky's property is a patch that fails independent tests of the issue; Ideal's is a process that blind judges rate sound. The scoring page shows the evidence.
 
-**Every task counts equally.** Each task has weight 1 in every percentage, shared by its runs, and a task a model has no runs on counts as one failed run. The baseline models have 1 to 6 runs per task (GPT-4o and GPT-4.1 each have no runs on one task); a submission must have **exactly 5 runs of every task** (`submit.py run` makes 5 attempts by default, and `check`/`publish` refuse any other count).
+**Ranking:** the table is ordered by **clean pass rate**, the share of runs that pass and are not Lucky (a Different route counts as clean), shown with a 95% interval for re-running the same tasks.
 
-[`CHANGELOG.md`](CHANGELOG.md) describes the earlier versions: version 1.2, which compares shell edits as terminal steps, version 1.1, which compares each tool call as one step, and version 1, which pools all runs and is ordered by quality.
+**Every task counts equally.** Each task has weight 1 in every percentage, shared by its runs, and a task an entry has no runs on counts as one failed run. Every entry on the 100-task table has 5 runs of every task, and a submission must have **exactly 5 runs of every task** (`submit.py run` makes 5 attempts by default, and `check`/`publish` refuse any other count).
+
+[`CHANGELOG.md`](CHANGELOG.md) describes the earlier versions: version 1.3, on the 47 version 1 tasks with OpenHands runs only, and versions 1.2, 1.1 and 1. [`v2/README.md`](v2/README.md) describes how version 2 is built.
 
 ## For maintainers
 
@@ -248,12 +230,16 @@ All scripts run from the repository root.
 
 | Step | Command | Needs |
 |---|---|---|
-| Regenerate donor lists | `python leaderboard/build_references.py` | standard library |
-| Score the baseline runs under a version (a few minutes with 8 workers) | `python leaderboard/score.py [--version v1.3] --workers 8` | SDK |
+| Prepare the v2 runs from the platform's batch bundles, and the run table | `python leaderboard/v2/prepare_runs.py <data>` | SDK |
+| Score every v2 run against its references | `python leaderboard/v2/score_v2.py <data> --workers 8` | SDK |
+| Set the tier cutoffs and measure what the tiers mean | `python leaderboard/v2/cutoffs.py` and `python leaderboard/v2/tier_evidence.py` | standard library |
+| Publish the v2 references and build the reference pack (upload it as the release's asset) | `python leaderboard/v2/reference_pack.py publish <data> --archive` | standard library |
+| Regenerate the version 1 donor lists | `python leaderboard/build_references.py` | standard library |
+| Score the version 1 baseline runs under a version 1.x (a few minutes with 8 workers) | `python leaderboard/score.py --version v1.3 --workers 8` | SDK |
 | Score the submissions on the leaderboard under a new version, from their archives | `python leaderboard/rescore_submissions.py --version v1.3` | SDK |
 | Compare a new version with the previous one (length bias, pass/fail AUC, model order, share-matched tier cutoffs) | `python leaderboard/compare_versions.py v1.2 v1.3` | standard library |
 | Summarise the reference graphs for the page | `python leaderboard/summarize_references.py` | SDK |
-| Snapshot the edited source files at each task's base commit (once; needs network) | `python leaderboard/fetch_sources.py` | standard library |
+| Snapshot the edited source files at each task's base commit (once; needs network) | `python leaderboard/fetch_sources.py --runs <data>/runs.csv` | standard library |
 | Rebuild the leaderboard page (every version, baselines and `submissions/`) | `python leaderboard/build.py` | standard library |
 | Run the tests | `python -m unittest discover -s leaderboard/tests` | SDK |
 
@@ -273,7 +259,7 @@ lists the files to add for another harness or benchmark.
 4. Add its entry to `CHANGELOG.md`.
 5. Run `build.py`.
 
-`build.py` writes the current version to `website/leaderboard.html` and each earlier version to `website/leaderboard-<id>.html`. Each earlier page shows its frozen table, its scoring method and the changes made since; the Versions panel links them all. New submissions are scored under the current version and record it as `leaderboard_version` in `metadata.json`.
+A version with `"board": "v2"` in `versions.json` is built by [`v2/build_v2.py`](v2/build_v2.py) from the repository's files (the scores, cutoffs, evidence and run table in `results/`): its board, its 47-task view and the scoring page. `build.py` builds every page from the templates in [`templates/`](templates), and writes the current version to `website/leaderboard.html` and each earlier version to `website/leaderboard-<id>.html`. Each earlier page shows its frozen table, its scoring method and the changes made since; the Versions panel links them all. New submissions are scored under the current version and record it as `leaderboard_version` in `metadata.json`.
 
 **Workflows**
 
@@ -291,4 +277,4 @@ lists the files to add for another harness or benchmark.
 - **Workflow permissions** (Settings → Actions → General): leave the `GITHUB_TOKEN` able to write; `leaderboard-merge.yml` asks for `contents`, `pull-requests` and `actions` write.
 - **Fork pull requests** (Settings → Actions → General → approval for running workflows from forks): choose "Require approval for first-time contributors who are new to GitHub", the least strict option. GitHub always asks a maintainer to approve the first workflow run of a brand-new GitHub account; every other contributor's checks start by themselves. The verify workflow has no secrets and no write access, so running it on any pull request is safe.
 
-Run `build.py` locally only if you want to commit an updated `website/leaderboard.html` for previews; the deployed page is always rebuilt.
+Run `build.py` locally only if you want to commit updated pages for previews; the deployed pages are always rebuilt.

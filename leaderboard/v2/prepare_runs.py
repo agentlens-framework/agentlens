@@ -15,7 +15,7 @@ the harness's export reader (harnesses/), checks it, and writes
         trace.json                        the trajectory as the SDK reads it (Trace.save), so scoring parses it once
         provenance.json                   the platform's run id, batch and start time
 
-and <data>/runs.csv, one row per run. Checks: the bundle and the task's output exist, the output holds the
+and <data>/runs.csv, one row per run, and the run table results/v2_runs.csv (pool.write_table). Checks: the bundle and the task's output exist, the output holds the
 harness's trajectory, the model the run names is the model in grades.csv, there is a patch, the SDK reads the
 trajectory, and no credentials appear in it. Runs that fail a check are listed and left out of runs.csv.
 
@@ -146,6 +146,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("data", type=Path, help="the folder with copilot-cli/, openhands/ and grades.csv")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--run-table", type=Path, default=None,
+                    help="where to write the run table (default: leaderboard/results/v2_runs.csv)")
     args = ap.parse_args()
     data = args.data.resolve()
     grades = list(csv.DictReader((data / "grades.csv").open(encoding="utf-8")))
@@ -175,6 +177,10 @@ def main() -> None:
         w.writeheader()
         w.writerows(rows)
     print(f"\n{len(rows)} of {len(grades)} graded runs prepared -> {data / 'runs.csv'}")
+    from v2 import pool
+    table = args.run_table or pool.RUNS_TABLE   # the runs without their trace paths, for building the leaderboard
+    pool.write_table(data, table)
+    print(f"run table -> {table}")
     for p in sorted(problems):
         print(f"problem: {p}")
 

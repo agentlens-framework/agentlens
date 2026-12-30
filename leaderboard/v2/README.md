@@ -24,7 +24,7 @@ A model with version 1 runs is an *older* model; the others are *newer*. Pass/fa
 | Tier cutoffs, fairness, validity, standings | `evaluate_v2.py <data>` | |
 | Tier cutoffs from the evidence, and how firmly it fixes them | `cutoffs.py` | `results/v2_cutoffs.json` |
 | What each tier means on the evidence | `tier_evidence.py` | `results/v2_tier_evidence.json` |
-| Preview pages, and the scoring page for v2 (`explainer.py`) | `build_v2.py <data>` | `<data>/site/` |
+| The pages: `build.py` builds them (`build_v2.build_pages`); a private preview | `build_v2.py --out <dir>` | `website/`; `<dir>` |
 
 The run logs stay outside the repository; only scores and donor tables are kept.
 
@@ -82,17 +82,20 @@ patches). It reports the blind-review cutoff with its interval, each tier's judg
 tier's difference from Solid, and how well the score predicts each label. `build_v2.py` states these results on the
 page and stops if the evidence no longer supports a statement it makes.
 
-## Preview pages
+## Pages
 
-`build_v2.py` writes two pages with a filter by harness:
+`build.py` builds version 2's pages with `build_v2.build_pages`, from the repository's files alone (the scores, cutoffs,
+evidence and run table in `results/`, and `references/v2.json`):
 
-- **100 tasks:** each model and harness with version 2 runs on every task. Version 1 runs come from the version 1
-  setup and are not mixed into a version 2 entry, so GPT-5.3-Codex on OpenHands (53 tasks) appears only in the harness
-  comparison.
-- **47 version 1 tasks:** every model, the older ones with their version 1 runs, marked as such.
+- **The board** (`website/leaderboard.html`): each model and harness with version 2 runs on all 100 tasks, and the
+  version 2 submissions. Version 1 runs come from the version 1 setup and are not mixed into a version 2 entry, so
+  GPT-5.3-Codex on OpenHands (53 tasks) appears only in the harness comparison.
+- **47 version 1 tasks** (`website/leaderboard-v2-47.html`): every model, the older ones with their version 1 runs,
+  marked as such.
+- **The scoring page** (`website/scoring.html`, `explainer.py`).
 
-The harness section compares the harnesses on equal terms: each model that ran in both, on the tasks it ran in both,
-with version 2 runs only, with 95% intervals over tasks.
+The board has a filter by harness, and the harness section compares the harnesses on equal terms: each model that ran
+in both, on the tasks it ran in both, with version 2 runs only, with 95% intervals over tasks.
 
 ## Submissions
 

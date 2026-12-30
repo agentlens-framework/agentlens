@@ -52,13 +52,14 @@ See [`agentlens-bench/README.md`](agentlens-bench/README.md) for full documentat
 
 ## Leaderboard and releases
 
-The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 47 tasks from SWE-bench Verified by how often they solve them through a sound process. To submit your agent, see [`leaderboard/README.md`](leaderboard/README.md).
+The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from SWE-bench Verified, each model in a harness (OpenHands, GitHub Copilot CLI or your own), by how often they solve them through a sound process. To submit your agent, see [`leaderboard/README.md`](leaderboard/README.md).
 
 Each version is a [GitHub release](https://github.com/agentlens-framework/agentlens/releases). The live leaderboard always shows the latest version, and earlier versions keep their own pages, linked from the leaderboard's Versions panel.
 
 | Version | Contents |
 |---|---|
-| [v1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.3) (latest) | Leaderboard version 1.3: edits made with shell commands compared as edits, and verification counted only after a run's first code change; submissions on the leaderboard scored under it |
+| [v2](https://github.com/agentlens-framework/agentlens/releases/tag/v2) (latest) | Leaderboard version 2: 100 tasks, OpenHands and GitHub Copilot CLI runs, references from every model and both harnesses, one tier per run with the new Different route tier and cutoffs set from evidence, and submissions in any harness |
+| [v1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.3) | Leaderboard version 1.3: edits made with shell commands compared as edits, and verification counted only after a run's first code change; submissions on the leaderboard scored under it |
 | [v1.2](https://github.com/agentlens-framework/agentlens/releases/tag/v1.2) | Leaderboard version 1.2: terminal steps compared action by action, however an agent groups its commands, and commands compared by what they run; submissions on the leaderboard scored under it |
 | [v1.1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.3) | Submission tools: importing runs you already have (Copilot CLI and OpenHands exports), CI evaluating every patch itself with stricter integrity checks, and submissions merging by themselves once a maintainer approves; scores are those of v1.1 |
 | [v1.1.2](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.2) | Submission tools: runs from the current OpenHands harness, retrying runs that did not finish, and evaluating runs added later; scores are those of v1.1 |

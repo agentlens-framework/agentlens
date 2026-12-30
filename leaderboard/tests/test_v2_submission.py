@@ -155,7 +155,8 @@ class Scoring(unittest.TestCase):
         self.assertEqual((b["scoring"], b["different_route"], b["run_tiers"], b["task_weighted"]), ("v2", True, True, True))
         self.assertEqual(b["thresholds"]["partial_fail_min"], b["thresholds"]["lucky_max"])
         self.assertEqual(len(sc.board_tasks("v2")), 100)
-        self.assertEqual(sc.board_tasks(sc.CURRENT), submit.bench.tasks())
+        self.assertEqual(sc.board_tasks("v1.3"), submit.bench.tasks())
+        self.assertEqual(sc.CURRENT, "v2")
 
     def test_harness_ids(self):
         self.assertEqual([sc.harness_id(a) for a in ("OpenHands", "GitHub Copilot CLI", "copilot", "My Agent 2", "")],
@@ -169,7 +170,7 @@ class Commands(unittest.TestCase):
     def test_tasks_follow_the_leaderboard(self):
         submit.BOARD = "v2"
         self.assertEqual(submit.all_tasks(), board.tasks())
-        submit.BOARD = sc.CURRENT
+        submit.BOARD = "v1.3"
         self.assertEqual(len(submit.all_tasks()), 47)
 
     def test_reference_files_count_as_copies_for_v2(self):

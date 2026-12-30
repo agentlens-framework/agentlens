@@ -53,6 +53,22 @@ index ac0b62d..ea88c54 100644
 PRIVATE = ("jane.doe@corp.example", "janedoe", "internal.corp.example")   # in the platform metadata only
 
 
+# These tests exercise the submission pipeline on version 1 fixtures (the AgentLens-Bench runs), so they run it as
+# version 1.3, the last version 1 leaderboard; test_v2_submission.py covers version 2.
+_ON_V13 = []
+
+
+def setUpModule():
+    _ON_V13[:] = [mock.patch.object(submit, "BOARD", "v1.3"), mock.patch.object(sc, "BOARDS", ("v1.3", "v2"))]
+    for patch in _ON_V13:
+        patch.start()
+
+
+def tearDownModule():
+    for patch in _ON_V13:
+        patch.stop()
+
+
 def _zip(path: Path, files: dict[str, bytes]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
@@ -374,9 +390,9 @@ class CiEvaluationTests(unittest.TestCase):
         digest = submit.build_archive(runs, self.archive)
         self.sub = self.tmp / "my-agent"
         self.sub.mkdir()
-        sc.write_scores(self.sub / "scores.csv", sc.score_runs(runs, "copilot", log=lambda *_: None))
+        sc.write_scores(self.sub / "scores.csv", sc.score_runs(runs, "copilot", log=lambda *_: None, version=submit.BOARD))
         self.meta = {"name": "Mine", "model": "gpt-6.2-sol", "agent": importer.COPILOT, "format": "copilot",
-                     "reference_version": protocol.VERSION, "leaderboard_version": sc.CURRENT,
+                     "reference_version": protocol.VERSION, "leaderboard_version": submit.BOARD,
                      "trajectories_url": "https://example.org/t.tar.gz", "trajectories_sha256": digest}
         self.write_meta()
 

@@ -71,7 +71,8 @@ class PrepareRuns(unittest.TestCase):
         (folder / f"{model}_{harness}_attempt{attempt}_{run}.zip").write_bytes(zip_bytes(files))
 
     def prepare(self):
-        return subprocess.run([sys.executable, str(HERE.parent / "v2" / "prepare_runs.py"), str(self.data), "--workers", "1"],
+        return subprocess.run([sys.executable, str(HERE.parent / "v2" / "prepare_runs.py"), str(self.data), "--workers", "1",
+                               "--run-table", str(self.data / "v2_runs.csv")],
                               capture_output=True, text=True, check=True).stdout
 
     def test_every_graded_run_is_prepared_with_the_official_grade(self):

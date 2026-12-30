@@ -1,20 +1,21 @@
-"""Build preview pages of the AgentLens-Bench v2 leaderboard from the v2 scores (for review; nothing is published).
+"""The AgentLens-Bench v2 leaderboard pages, from the repository's files alone (the scores, cutoffs, evidence, run
+table and references in leaderboard/results and leaderboard/references), made with the leaderboard's template
+(leaderboard/templates/leaderboard.html) and entry computation (build.build_entry):
 
-Made with the leaderboard's own template (website/leaderboard.html) and entry computation (build.build_entry), into
---out (by default <data>/site, outside the repository):
-
-  leaderboard-v2.html      each model and harness with version 2 runs on all 100 tasks (version 1 runs come from the
-                           version 1 setup and do not stand in for missing version 2 runs)
+  the board                each model and harness with version 2 runs on all 100 tasks, and the version 2
+                           submissions (version 1 runs come from the version 1 setup and do not stand in for missing
+                           version 2 runs)
   leaderboard-v2-47.html   every model on the 47 version 1 tasks, the older models with their version 1 runs
-  leaderboard-v1*.html     the published earlier versions, shown as previous versions of version 2
   scoring.html             the step-by-step scoring page for version 2 (explainer.py)
 
 Tier cutoffs come from cutoffs.py (each tier as wide as the evidence allows), and each run is tiered on its mean score
 over the draws. The board has a filter by harness and a section that ranks the harnesses on equal terms: each model
 that ran in both harnesses, on the tasks it ran in both, with version 2 runs only (harness_block).
 
+build.py calls build_pages for the published leaderboard; run this file for a private preview.
+
 Usage (standard library only):
-    python leaderboard/v2/build_v2.py /path/to/agentlens-v2-data
+    python leaderboard/v2/build_v2.py --out /tmp/v2-preview
 """
 
 from __future__ import annotations
@@ -49,12 +50,12 @@ cd agentlens &amp;&amp; pip install ./sdk
 python leaderboard/v2/reference_pack.py fetch</code></pre></div></li>
       <li><div><span><strong>Run and score.</strong> Your entry is your model in your harness. Run it 5 times on each of the 100 tasks; <code>submit.py</code> evaluates the patches with the SWE-bench Verified harness and scores the runs with AgentLens. With OpenHands, give it your model's LLM config (it uses the reference runs' step budget of 100):</span>
 <pre><code>echo '{"model": "anthropic/claude-sonnet-4-5", "api_key": "sk-..."}' &gt; llm.json
-python leaderboard/submit.py run --leaderboard v2 --openhands --llm-config llm.json --attempts 5 --jobs 4</code></pre>
+python leaderboard/submit.py run --openhands --llm-config llm.json --attempts 5 --jobs 4</code></pre>
 <span>With any other harness, such as GitHub Copilot CLI or your own agent, give <code>run</code> the command that runs it on one task, or import the exports of an evaluation platform:</span>
-<pre><code>python leaderboard/submit.py run --leaderboard v2 --attempts 5 -- python my_agent.py --instance {task_id} --out {output_dir}
-python leaderboard/submit.py import exports/ --leaderboard v2</code></pre></div></li>
+<pre><code>python leaderboard/submit.py run --attempts 5 -- python my_agent.py --instance {task_id} --out {output_dir}
+python leaderboard/submit.py import exports/</code></pre></div></li>
       <li><div><span><strong>Publish.</strong> This uploads your runs and opens the pull request. CI evaluates every patch itself, re-scores the runs and comments with your rank; after a maintainer merges, your agent appears on this page, in its harness.</span>
-<pre><code>python leaderboard/submit.py publish --leaderboard v2 \\
+<pre><code>python leaderboard/submit.py publish \\
   --name "My Agent" --model "my-model" --upload hf:your-name/agentlens-runs</code></pre></div></li>
     </ol>
     <p class="center"><a id="guide-link" href="#">Full submission guide</a></p>
@@ -535,66 +536,32 @@ def customize(page: str, tiers_html: str) -> str:
 
 
 
-MAIN_PAGE = "leaderboard-v2.html"
-V2_CHANGES = [
-    "100 tasks from SWE-bench Verified: the 47 of version 1 and 53 more.",
-    "Two harnesses, OpenHands and GitHub Copilot CLI: each model and harness is its own entry, with a filter by "
-    "harness and a comparison of the harnesses on equal terms.",
-    "Reference runs come from every model and both harnesses, never the model being scored: one run per model before "
-    "any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have "
-    "passing runs from at least two models.",
-    "A blind retry is the same kind of action on the same target again, in a separate call.",
-    "Each run gets one tier, from its quality score averaged over the five reference draws.",
-    "Each tier is as wide as the evidence allows: Lucky below 65 (patches that fail independent tests of the issue), "
-    "Ideal from 76 (processes that blind judges rate sound).",
-    "A new tier, Different route: a low-scoring pass that changed all the code a known-good run changed, on a task "
-    "the agent passes in at least 80% of its runs. It counts as a clean pass.",
-]
+PAGE_47 = "leaderboard-v2-47.html"
 
 
-def previous_versions(out: Path, nav: list[dict], versions: list[dict]) -> None:
-    """Earlier versions' pages for the preview, from their published pages: shown as previous versions, with version 2
-    as the current one and its changes listed first."""
-    block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
-    current_id = build.load_versions()["current"]
-    for v in versions:
-        src = build.PAGE.parent / build.page_name(v["id"], v["id"] == current_id)
-        page = src.read_text(encoding="utf-8")
-        m = block.search(page)
-        data = json.loads(m.group(2).replace("<\\/", "</"))
-        data["nav"] = nav
-        data["view"] = {**data["view"], "current": False, "current_url": MAIN_PAGE}
-        data["changes_since"] = [{"label": "Version 2", "changes": V2_CHANGES}] + data.get("changes_since", [])
-        text = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
-        page = block.sub(lambda mm: mm.group(1) + text + mm.group(3), page, count=1)
-        page = re.sub(r"<title>.*?</title>", f"<title>AgentLens Leaderboard · {v['label']}</title>", page, count=1, flags=re.S)
-        (out / f"leaderboard-{v['id']}.html").write_text(page, encoding="utf-8")
+def v2_nav(main_page: str, current: bool = True) -> list[dict]:
+    """Version 2's entries in the versions side panel: the board and its 47-task view."""
+    return [{"id": "v2", "label": "Version 2", "current": current, "url": main_page},
+            {"id": "v2-47", "label": "Version 2 · 47 version 1 tasks, all models", "current": current, "url": PAGE_47}]
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("data", type=Path)
-    ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
-    ap.add_argument("--out", type=Path, help="output folder (default: <data>/site)")
-    ap.add_argument("--cutoffs", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json",
-                    help="tier cutoffs and their study, written by cutoffs.py")
-    ap.add_argument("--review", type=Path, default=HERE.parent / "results" / "v2_blind_review.json",
-                    help="the blind review of version 2 runs, written by blind_review.py evaluate")
-    ap.add_argument("--evidence", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json",
-                    help="tier evidence written by tier_evidence.py")
-    args = ap.parse_args()
-    data = args.data.resolve()
-    out = (args.out or data / "site").resolve()
+def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html", preview: bool = False,
+                scores: Path = HERE.parent / "results" / "v2_scores.csv",
+                cutoffs: Path = HERE.parent / "results" / "v2_cutoffs.json",
+                evidence: Path = HERE.parent / "results" / "v2_tier_evidence.json",
+                review: Path = HERE.parent / "results" / "v2_blind_review.json") -> list[str]:
+    """Version 2's pages, from the repository's files alone: the board (main_page), its 47-task view (PAGE_47) and the
+    scoring page, written to out. With preview, the pages are titled and marked as a private preview."""
     out.mkdir(parents=True, exist_ok=True)
-    runs = {r["id"]: r for r in pool.load(data)}
-    rows = evaluate_v2.read(args.scores)
-    cut = json.loads(args.cutoffs.read_text(encoding="utf-8"))
+    runs = {r["id"]: r for r in pool.load_table()}
+    rows = evaluate_v2.read(scores)
+    cut = json.loads(cutoffs.read_text(encoding="utf-8"))
     th = cut["cutoffs"]
     nm = names()
     annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
-    all_tasks = sorted({r["task"] for r in runs.values()})
+    from v2 import board
+    all_tasks = board.tasks()
     v1_tasks = sorted(pool.v1_tasks())
-
     meta = meta_for(nm)
 
     v2_cover = defaultdict(set)
@@ -611,16 +578,17 @@ def main() -> None:
 
     def v1_vs_v2(tasks: set) -> str:
         """Pass rates of a model with both v1 and v2 runs on these tasks: the v1 setup against the v2 one."""
-        out = []
+        found = []
         for m in sorted({r["model"] for r in runs.values() if r["source"] == "v1"}):
             for h in HARNESS_NAMES:
                 a = [r["passed"] for r in runs.values() if r["model"] == m and r["source"] == "v1" and r["task"] in tasks]
                 b = [r["passed"] for r in runs.values() if r["model"] == m and r["source"] == "v2" and r["harness"] == h
                      and r["task"] in tasks]
                 if a and b:
-                    out.append(f"{nm.get(m, {}).get('name', m)} passes {100 * mean(a):.0f}% of these tasks in its version 1 "
-                               f"runs and {100 * mean(b):.0f}% in its version 2 {HARNESS_NAMES[h]} runs")
-        return "; ".join(out)
+                    found.append(f"{nm.get(m, {}).get('name', m)} passes {100 * mean(a):.0f}% of these tasks in its "
+                                 f"version 1 runs and {100 * mean(b):.0f}% in its version 2 {HARNESS_NAMES[h]} runs")
+        return "; ".join(found)
+
     def mark(entries: list[dict], page_rows: list[dict], key) -> list[dict]:
         """Harness for the filter, and which runs an entry has when they are not all v2 runs."""
         sources = defaultdict(set)
@@ -639,15 +607,15 @@ def main() -> None:
         return entries
 
     pages = {
-        "leaderboard-v2.html": {
-            "label": "Version 2", "tasks": all_tasks,
+        main_page: {
+            "id": "v2", "label": "Version 2", "tasks": all_tasks,
             "rows": main_rows, "key": lambda r: f"{r['model']}@{r['harness']}",
             "lede": "Coding agents in two harnesses, OpenHands and GitHub Copilot CLI, on 100 tasks from <strong>SWE-bench "
                     "Verified</strong>, ranked by how often they solve them through a sound process." +
                     "".join(f" <small>{x}</small>" for x in partial),
         },
-        "leaderboard-v2-47.html": {
-            "label": "Version 2 · 47 version 1 tasks, all models", "tasks": v1_tasks,
+        PAGE_47: {
+            "id": "v2-47", "label": "Version 2 · 47 version 1 tasks, all models", "tasks": v1_tasks,
             "rows": rows, "key": lambda r: f"{r['model']}@{r['harness']}" + (" (v1)" if r["source"] == "v1" else ""),
             "lede": "Every model on the 47 tasks of version 1: the newer models in both harnesses, and the older models with "
                     "their version 1 OpenHands runs. <small>The version 1 runs come from the version 1 setup, so their "
@@ -659,47 +627,70 @@ def main() -> None:
         p["entries"] = mark(entries_for(page_rows, th, p["tasks"], p["key"], meta, annotations), page_rows, p["key"])
         if p["tasks"] == all_tasks:     # the 100-task table also lists the version 2 submissions
             p["entries"] = rank_entries(p["entries"] + submission_entries(th, all_tasks, annotations))
-    # the versions side panel: version 2's pages are current; earlier versions follow, newest first
-    versions = build.load_versions()["versions"]
-    nav = ([{"id": f, "label": p["label"], "current": True, "url": f} for f, p in pages.items()]
-           + [{"id": v["id"], "label": v["label"], "current": False, "url": f"leaderboard-{v['id']}.html"} for v in versions])
-    evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
-    review = json.loads(args.review.read_text(encoding="utf-8")) if args.review.exists() else None
-    board_tiers, cutoff_evidence = tiers_section(evidence, cut, review)
-    template = customize(build.PAGE.read_text(encoding="utf-8"), board_tiers)
+    ev = json.loads(evidence.read_text(encoding="utf-8"))
+    rev = json.loads(review.read_text(encoding="utf-8")) if review.exists() else None
+    board_tiers, cutoff_evidence = tiers_section(ev, cut, rev)
+    template = customize(build.TEMPLATE.read_text(encoding="utf-8"), board_tiers)
     block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
+    written = []
     for fname, p in pages.items():
-        page_nav = nav
         payload = {
-            "benchmark": f"AgentLens-Bench v2 ({len(p['tasks'])} SWE-bench Verified tasks)", "nav": page_nav,
-            "protocol": {"version": "v2", "k": references.K, "seeds": list(references.SEEDS), "references_url": "#"},
+            "benchmark": f"AgentLens-Bench v2 ({len(p['tasks'])} SWE-bench Verified tasks)", "nav": nav,
+            "protocol": {"version": "v2", "k": references.K, "seeds": list(references.SEEDS),
+                         "references_url": f"{build.REPO_URL}/blob/main/leaderboard/references/v2.json"},
             "repo_url": build.REPO_URL, "hist_bin": build.HIST_BIN,
             "harnesses": harness_block(rows, runs, th, p["tasks"], meta, annotations),
             "filters": {"harness": [[h, HARNESS_NAMES.get(h) or next(e["agent"] for e in p["entries"] if e["harness"] == h)]
                                     for h in list(HARNESS_NAMES) + sorted({e["harness"] for e in p["entries"]} - set(HARNESS_NAMES))
                                     if any(e["harness"] == h for e in p["entries"])]},
-            "view": {"id": fname, "label": p["label"], "current": True, "current_url": MAIN_PAGE},
+            "view": {"id": p["id"], "label": p["label"], "current": True, "current_url": main_page},
             "thresholds": th, "method": METHOD,
-            "different_route": {"steady_pct": round(100 * build.ROUTE_STEADY_MIN), "location_min": build.ROUTE_LOCATION_MIN}, "score_label": "Quality", "quality_note": QUALITY_NOTE,
+            "different_route": {"steady_pct": round(100 * build.ROUTE_STEADY_MIN), "location_min": build.ROUTE_LOCATION_MIN},
+            "score_label": "Quality", "quality_note": QUALITY_NOTE,
             "default_sort": "clean_pass", "lede": p["lede"], "unlucky_fail": True, "entries": p["entries"],
             "changes_since": [],
         }
         text = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         page = block.sub(lambda m: m.group(1) + text + m.group(3), template, count=1)
-        page = re.sub(r"<title>.*?</title>", f"<title>AgentLens v2 preview · {p['label']}</title>", page, count=1, flags=re.S)
+        title = (f"AgentLens v2 preview · {p['label']}" if preview
+                 else "AgentLens Leaderboard" if fname == main_page else f"AgentLens Leaderboard · {p['label']}")
+        page = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", page, count=1, flags=re.S)
         page = page.replace("runs in total, all with the OpenHands harness)", "runs in total, from both harnesses)")
-        page = page.replace("<body>", '<body><div style="background:#fff3cd;color:#5c4400;padding:8px 16px;font:14px/1.4 '
-                            'system-ui;text-align:center">Private preview of AgentLens-Bench v2, built from the '
-                            'agentlens-v2 branch. Not published.'
-                            '</div>', 1)
+        if preview:
+            page = page.replace("<body>", '<body><div style="background:#fff3cd;color:#5c4400;padding:8px 16px;font:14px/1.4 '
+                                'system-ui;text-align:center">Private preview of AgentLens-Bench v2. Not published.'
+                                '</div>', 1)
         (out / fname).write_text(page, encoding="utf-8")
-        print(f"wrote {out / fname} ({len(p['entries'])} entries)")
+        written.append(f"{fname} (v2, {len(p['entries'])} entries)")
     pool_models = sorted({nm.get(r["model"], {}).get("name", r["model"]) for r in runs.values()})
     (out / "scoring.html").write_text(
-        explainer.build(build.SCORING_PAGE.read_text(encoding="utf-8"), th, pool_models, cutoff_evidence,
-                        round(100 * build.ROUTE_STEADY_MIN), nm["claude-opus-5.5"]["name"]), encoding="utf-8")
-    previous_versions(out, nav, versions)
-    print(f"cutoffs: Lucky below {th['lucky_max']}, Ideal from {th['ideal_min']}, Partial-fail from {th['partial_fail_min']}")
+        explainer.build(build.SCORING_TEMPLATE.read_text(encoding="utf-8"), th, pool_models, cutoff_evidence,
+                        round(100 * build.ROUTE_STEADY_MIN), nm["claude-opus-5.5"]["name"], main_page), encoding="utf-8")
+    written.append("scoring.html (v2)")
+    return written
+
+
+def main() -> None:
+    """A private preview of the version 2 pages, with the published earlier versions as its previous versions."""
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", type=Path, required=True, help="output folder for the preview")
+    args = ap.parse_args()
+    out = args.out.resolve()
+    versions = [v for v in build.load_versions()["versions"] if v["id"] != "v2"]
+    nav = v2_nav("leaderboard-v2.html") + [{"id": v["id"], "label": v["label"], "current": False,
+                                            "url": build.page_name(v["id"], False)} for v in versions]
+    for line in build_pages(out, nav, "leaderboard-v2.html", preview=True):
+        print(f"wrote {out}/{line}")
+    # earlier versions, from the published pages, as previous versions of version 2
+    block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
+    for v in versions:
+        page = (build.OUT / build.page_name(v["id"], False)).read_text(encoding="utf-8")
+        data = json.loads(block.search(page).group(2).replace("<\\/", "</"))
+        data["nav"] = nav
+        data["view"] = {**data["view"], "current": False, "current_url": "leaderboard-v2.html"}
+        text = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
+        (out / build.page_name(v["id"], False)).write_text(block.sub(lambda m: m.group(1) + text + m.group(3), page, count=1),
+                                                          encoding="utf-8")
 
 
 if __name__ == "__main__":

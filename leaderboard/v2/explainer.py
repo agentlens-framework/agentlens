@@ -35,7 +35,8 @@ def swap(page: str, old: str, new: str) -> str:
     return page.replace(old, new)
 
 
-def build(page: str, th: dict, models: list[str], evidence: str, steady_pct: int, scored_model: str) -> str:
+def build(page: str, th: dict, models: list[str], evidence: str, steady_pct: int, scored_model: str,
+          main_page: str = "leaderboard.html") -> str:
     L = th["lucky_max"]
     block = re.compile(r'(<script id="scoring-data" type="application/json">)(.*?)(</script>)', re.S)
     data = json.dumps({"label": "Version 2", "thresholds": th, "models": models}, ensure_ascii=False).replace("</", "<\\/")
@@ -43,7 +44,7 @@ def build(page: str, th: dict, models: list[str], evidence: str, steady_pct: int
     if n != 1:
         raise SystemExit("scoring page: data block not found")
     page = swap(page, "</style>", CSS + "</style>")
-    page = page.replace('href="leaderboard.html"', 'href="leaderboard-v2.html"')
+    page = page.replace('href="leaderboard.html"', f'href="{main_page}"')
     page = swap(page, "For each task, five passing runs by <em>other</em> models (fewer on the few tasks with fewer "
                       "passing runs) are merged into one graph (a PTA).",
                 "For each task, five passing runs by <em>other</em> models, from both harnesses (fewer on the few "
