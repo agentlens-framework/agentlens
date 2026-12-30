@@ -101,7 +101,16 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         for r in d_rows:
             # one = this row's share of one run (1 / reference sets); w = its share of the task when weighted
             one = len(task_runs_d[r["task_id"]]) / per_task[r["task_id"]]
-            x, w = float(r["quality_score"]), (1 / per_task[r["task_id"]] if all_tasks is not None else one)
+            w = 1 / per_task[r["task_id"]] if all_tasks is not None else one
+            if r["quality_score"] in ("", None):
+                # no reference (no other run of the task passes): it counts as a pass, and as a clean one, since
+                # there is nothing to call it Lucky against, or as a fail; it has no score and no tier
+                tier = ["passing", "clean", "unscored"] if r["passed"] == "True" else ["failing"]
+                for k in tier:
+                    stat[k] += one
+                    stat["w_" + k] += w
+                continue
+            x = float(r["quality_score"])
             if r["passed"] == "True":
                 tier = ["passing"] + (["ideal"] if x >= th["ideal_min"] else []) + (["lucky"] if x < th["lucky_max"] else ["clean"])
                 stat["w_quality"] += w * x
@@ -113,7 +122,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
                 stat["w_" + k] += w
         stat["w_failing"] += len(not_run)
         total = stat["w_passing"] + stat["w_failing"]
-        stat["quality"] = stat["w_quality"] / stat["w_passing"] if stat["w_passing"] else 0.0
+        scored = stat["w_passing"] - stat["w_unscored"]
+        stat["quality"] = stat["w_quality"] / scored if scored else 0.0
         # share of all runs (tasks, when weighted) that pass and are not Lucky
         stat["clean_pass"] = _pct(stat["w_clean"], total)
         stat["pass_rate"] = _pct(stat["w_passing"], total)
@@ -126,7 +136,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     runs = {r["trajectory_id"]: r for r in rows}
     traj: dict[str, list[float]] = defaultdict(list)
     for r in rows:
-        if r["passed"] == "True":
+        if r["passed"] == "True" and r["quality_score"] not in ("", None):
             traj[r["trajectory_id"]].append(float(r["quality_score"]))
     traj_means = [mean(v) for v in traj.values()]
     # histogram of passing runs: each run's rows (one per draw and reference set) share its count of 1
@@ -135,7 +145,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         rows_per_run[r["trajectory_id"]] += 1
     hist = [0.0] * (100 // HIST_BIN)
     for r in rows:
-        if r["passed"] == "True":
+        if r["passed"] == "True" and r["quality_score"] not in ("", None):
             hist[min(int(float(r["quality_score"]) // HIST_BIN), len(hist) - 1)] += 1 / rows_per_run[r["trajectory_id"]]
 
     ann_pass = [annotations[t] for t, r in runs.items() if r["passed"] == "True" and t in annotations]
@@ -155,7 +165,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     clean_run: dict[str, list[float]] = defaultdict(list)
     task_of: dict[str, str] = {}
     for r in rows:
-        clean_run[r["trajectory_id"]].append(r["passed"] == "True" and float(r["quality_score"]) >= th["lucky_max"])
+        clean_run[r["trajectory_id"]].append(r["passed"] == "True" and (r["quality_score"] in ("", None)
+                                                                       or float(r["quality_score"]) >= th["lucky_max"]))
         task_of[r["trajectory_id"]] = r["task_id"]
     by_task_clean: dict[str, list[float]] = defaultdict(list)
     for t, v in clean_run.items():
@@ -174,7 +185,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     if unlucky_fail:
         in_band: dict[str, list[bool]] = defaultdict(list)
         for r in rows:
-            if r["passed"] != "True":
+            if r["passed"] != "True" and r["quality_score"] not in ("", None):
                 in_band[r["trajectory_id"]].append(float(r["quality_score"]) >= th["ideal_min"])
         for t, v in in_band.items():
             if sum(v) > len(v) / 2:

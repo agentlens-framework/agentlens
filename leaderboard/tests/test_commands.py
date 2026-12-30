@@ -321,5 +321,42 @@ class DraftV14Tests(unittest.TestCase):
         self.assertGreater(score["v1.4"], score["v1.3"])
 
 
+class V2RetryTests(unittest.TestCase):
+    """Version 2: a blind retry is the same kind of action on the same target again, in a separate call."""
+
+    @staticmethod
+    def retries(commands_run, version="v2"):
+        import scoring
+        from swe_trace_sdk.intent import _count_blind_retries
+        tr = scoring._prepare(version, TerminalActionsTests.trace([("run_in_terminal", {"command": c}, "ok") for c in commands_run]))
+        return _count_blind_retries(TerminalActionsTests.steps(tr), same_action=version == "v2")
+
+    def test_different_searches_are_not_a_retry(self):
+        searches = ["grep -rn foo lib", "grep -rn bar lib", "grep -rn baz lib"]
+        self.assertEqual(self.retries(searches, "v1.3"), 1)
+        self.assertEqual(self.retries(searches), 0)
+
+    def test_viewing_the_same_file_again_is_a_retry_whatever_the_lines(self):
+        self.assertEqual(self.retries([f"head -{n} /testbed/pkg/a.py | tail -20" for n in (324, 334, 350, 319)]), 2)
+        self.assertEqual(self.retries([f"head -{n} /testbed/pkg/{f}.py | tail -20" for n, f in ((324, "a"), (40, "b"), (50, "c"))]), 0)
+
+    def test_the_same_script_again_is_a_retry(self):
+        self.assertEqual(self.retries(["python reproduce.py"] * 3), 1)
+        self.assertEqual(self.retries(["python reproduce.py", "python check.py", "python other.py"]), 0)
+
+    def test_the_pieces_of_one_call_are_one_attempt(self):
+        self.assertEqual(self.retries(["ls; ls; ls"]), 0)
+        self.assertEqual(self.retries(["ls", "ls", "ls"]), 1)
+
+    def test_only_version_2_counts_retries_this_way(self):
+        import scoring
+        tr = TerminalActionsTests.trace(
+            [("run_in_terminal", {"command": f"grep -rn {w} lib"}, "ok") for w in ("a", "b", "c", "d")]
+            + [("replace_string_in_file", {"filePath": "/pkg/a.py", "oldString": "a", "newString": "b"}, "edited"),
+               ("run_in_terminal", {"command": "python -m pytest -q"}, "1 passed")])
+        score = {v: scoring.reference_score(v, tr, scoring.build_reference(v, [tr, tr]), True) for v in ("v1.3", "v2")}
+        self.assertGreater(score["v2"], score["v1.3"])
+
+
 if __name__ == "__main__":
     unittest.main()

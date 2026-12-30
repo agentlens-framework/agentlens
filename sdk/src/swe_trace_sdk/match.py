@@ -342,12 +342,30 @@ def _enumerate_paths(trace: Trace, *, max_paths: int = 50) -> List[List[State]]:
     if rt_meta is not None:
         real_terminals = set(rt_meta)
 
+    # States from which a real terminal can be reached. Only paths ending at a real terminal are kept, so the
+    # search never needs to enter any other state; skipping them gives the same paths in the same order without
+    # exploring branches that cannot end anywhere (which can grow exponentially in a large merged graph).
+    can_reach: Optional[Set[str]] = None
+    if real_terminals is not None:
+        incoming: Dict[str, List[str]] = {}
+        for t in trace.transitions:
+            incoming.setdefault(t.to_state, []).append(t.from_state)
+        can_reach = set()
+        stack = [sid for sid in real_terminals if sid in trace.states]
+        while stack:
+            sid = stack.pop()
+            if sid not in can_reach:
+                can_reach.add(sid)
+                stack.extend(incoming.get(sid, []))
+
     paths: List[List[State]] = []
 
     def dfs(sid: str, path: List[State], visited: Set[str]) -> None:
         if len(paths) >= max_paths:
             return
         if sid in visited or sid not in trace.states:
+            return
+        if can_reach is not None and sid not in can_reach:
             return
         new_path = path + [trace.states[sid]]
         new_visited = visited | {sid}
@@ -446,6 +464,7 @@ def run(
     gt_strategy: str = "best_match",
     max_paths: int = 50,
     retries_same_args: bool = False,
+    retries_same_action: bool = False,
 ) -> MatchResult:
     """Match *candidate* against *ground_truth*.
 
@@ -475,6 +494,10 @@ def run(
     retries_same_args : bool
         In the coherence score, count a repeated step as a blind retry only
         when its tool arguments are the same too (default False).
+    retries_same_action : bool
+        In the coherence score, count a repeated step as a blind retry only
+        when it does the same thing again (``intent._same_action``); off by
+        default (same tool, file and stage is enough).
 
     Returns
     -------
@@ -633,7 +656,7 @@ def run(
     wf_sim = _wf_similarity(cand_fp, gt_fp)
 
     # ── Trajectory coherence (candidate self-score) ───────────────
-    coherence = compute_coherence_score(list(cand_seq), same_args=retries_same_args)
+    coherence = compute_coherence_score(list(cand_seq), same_args=retries_same_args, same_action=retries_same_action)
 
     # ── Temporal stage profile divergence (candidate vs GT) ───────
     temporal_profile = compute_temporal_profile_divergence(

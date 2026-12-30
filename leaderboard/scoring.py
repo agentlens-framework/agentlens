@@ -47,6 +47,13 @@ Both versions match a run against reference PTAs built from the same donor runs
          Up to v1.3 the arguments are ignored, so three different commands in a
          row count as a retry, which lowers coherence.
 
+  v2     as v1.3, with a blind retry counted only when a step does the same
+         thing again (intent._same_action): the same kind of action on the
+         same target (the same search, file view or script), or the same tool
+         on the same file. Three different commands in a row are not a retry,
+         and neither are the pieces of one chained command. Version 2 also
+         changes which runs form the references (leaderboard/v2/).
+
 Usage:
     reference = build_reference(version, donor_traces, task)
     parts = score_parts(version, candidate, reference, passed)   # {"quality", "reference", "location"}
@@ -67,8 +74,8 @@ from swe_trace_sdk.models import LogEntry, Trace, Transition
 import commands
 import edits
 
-VERSIONS = ("v1", "v1.1", "v1.2", "v1.3", "v1.4")
-CORE_VERSIONS = ("v1.1", "v1.2", "v1.3", "v1.4")       # matched against a consensus core, with edit location
+VERSIONS = ("v1", "v1.1", "v1.2", "v1.3", "v1.4", "v2")
+CORE_VERSIONS = ("v1.1", "v1.2", "v1.3", "v1.4", "v2")       # matched against a consensus core, with edit location
 CORE_MIN_DONORS = 2
 CORE_MAX_PATHS = 200
 LOCATION_WEIGHT = 0.25
@@ -257,6 +264,8 @@ def terminal_actions(tr: Trace, shell_edits: bool = False) -> Trace:
             new.metadata = {k: v for k, v in (new.metadata or {}).items() if k != "is_terminal"}
             if call is not None:
                 new.metadata["call"] = call
+            if orig is None:
+                new.metadata["call_id"] = s.state_id      # the pieces of one tool call are one attempt
             out.add_state(new)
             out.add_transition(Transition(f"t{step:05d}", prev.state_id, new.state_id,
                                           (new.log_entry.tool or new.log_entry.kind) if new.log_entry else "unknown_tool",
@@ -313,7 +322,7 @@ def restage(tr: Trace) -> Trace:
 def _prepare(version: str, tr: Trace) -> Trace:
     """A trace as the version compares it: terminal labels by their first real command; from v1.2 one terminal
     action per step; in draft v1.3 also shell edits as edit steps and stages set by the first source edit."""
-    if version in ("v1.3", "v1.4"):
+    if version in ("v1.3", "v1.4", "v2"):
         return normalize_terminal_labels(restage(terminal_actions(tr, shell_edits=True)))
     return normalize_terminal_labels(terminal_actions(tr) if version == "v1.2" else tr)
 
@@ -426,7 +435,7 @@ def reference_score(version: str, candidate: Trace, ref: Reference, passed: bool
         return float(match.quality_assessment(result, candidate, ref.merged, passed=passed).quality_score)
     if version in CORE_VERSIONS:
         m = match.run(_prepare(version, candidate), ref.core, use_llm=False, max_paths=CORE_MAX_PATHS,
-                      retries_same_args=version == "v1.4").metrics
+                      retries_same_args=version == "v1.4", retries_same_action=version == "v2").metrics
         free = (0.25 * m.coverage_percent + 25 * m.coherence_score + 18 * m.stage_completeness
                 + 12 * m.workflow_similarity + 0.10 * m.f1_score) / 0.9
         return round(max(0.0, min(100.0, free)), 1)
