@@ -706,7 +706,7 @@ functionally equivalent when they operate on the same file(s)."""
 
 
 # Resulting-state prefixes that encode modified file paths.
-# These must match what _generator.py emits.
+# These must match what adapters/canonical.py emits.
 _FILE_STATE_PREFIXES = (
     "file_modified:",
     "file_patched:",

@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -31,6 +32,22 @@ TASKS = ("psf__requests-1766", "django__django-11066")
 # The fixtures use 1-2 runs per task; CheckTests.test_runs_per_task checks the exact-count rule
 submit.RUNS_PER_TASK = 0
 BENCH = protocol.ROOT / "agentlens-bench"
+
+
+# These tests exercise the submission pipeline on version 1 fixtures (the AgentLens-Bench runs), so they run it as
+# version 1.3, the last version 1 leaderboard; test_v2_submission.py covers version 2.
+_ON_V13 = []
+
+
+def setUpModule():
+    _ON_V13[:] = [mock.patch.object(submit, "BOARD", "v1.3"), mock.patch.object(sc, "BOARDS", ("v1.3", "v2"))]
+    for patch in _ON_V13:
+        patch.start()
+
+
+def tearDownModule():
+    for patch in _ON_V13:
+        patch.stop()
 
 
 def not_a_copy(d: dict, marker: str = "1") -> dict:
@@ -263,7 +280,8 @@ class EvaluateTests(unittest.TestCase):
         (stub / "run_evaluation.py").write_text(STUB_HARNESS, encoding="utf-8")
         sys.path.insert(0, str(self.tmp / "stub"))
         self.env = {**__import__("os").environ, "PYTHONPATH": str(self.tmp / "stub")}
-        self.patches = [mock.patch.object(submit, "ensure_docker", lambda: None),
+        import common
+        self.patches = [mock.patch.object(common, "ensure_docker", lambda: None),
                         mock.patch.object(submit, "all_tasks", lambda: sorted(TASKS))]
         for p in self.patches:
             p.start()
@@ -585,7 +603,7 @@ class CopilotTests(unittest.TestCase):
         self.assertTrue(res.ok, res.errors)
         self.assertEqual([r["format"] for r in runs], ["copilot"])
 
-        rows = sc.score_runs(runs, "copilot", log=lambda *_: None)
+        rows = sc.score_runs(runs, "copilot", log=lambda *_: None, version=submit.BOARD)
         self.assertEqual({float(r["location_score"]) for r in rows}, {100.0})
         self.assertTrue(all(0 <= float(r["quality_score"]) <= 100 for r in rows))
 
@@ -597,7 +615,7 @@ class CopilotTests(unittest.TestCase):
         sub.mkdir()
         sc.write_scores(sub / "scores.csv", rows)
         meta = {"name": "Copilot", "model": "m", "agent": "Copilot CLI", "format": "copilot",
-                "reference_version": protocol.VERSION, "leaderboard_version": sc.CURRENT,
+                "reference_version": protocol.VERSION, "leaderboard_version": submit.BOARD,
                 "trajectories_url": "https://example.org/t.tar.gz", "trajectories_sha256": digest}
         (sub / "metadata.json").write_text(json.dumps(meta), encoding="utf-8")
         rep = vs.verify_one(sub, archive, 64, log=lambda *_: None, tasks={self.TASK})
@@ -758,6 +776,14 @@ class VersionTests(unittest.TestCase):
         self.assertIn(versions["current"], ids)
         self.assertEqual(sc.CURRENT, versions["current"])
         for v in versions["versions"]:
+            if v.get("board") == "v2":   # version 2 keeps its scores, cutoffs and references in results/ and references/
+                from v2 import board
+                for f in ("results/v2_scores.csv", "results/v2_cutoffs.json", "results/v2_runs.csv", "references/v2.json"):
+                    self.assertTrue((HERE.parent / f).is_file(), f)
+                th = board.config()["thresholds"]
+                self.assertLess(th["lucky_max"], th["ideal_min"])
+                self.assertTrue(v["changes"])
+                continue
             self.assertTrue((HERE.parent / v["scores"]).is_file(), v["scores"])
             self.assertLess(v["thresholds"]["lucky_max"], v["thresholds"]["ideal_min"])
 
@@ -867,8 +893,8 @@ class TableTests(unittest.TestCase):
     def test_summary_matches_the_table(self):
         import build
         rows = self.rows()
-        s, e = sc.summarize(rows), build.build_entry("m", rows, {}, {}, self.TH, unlucky_fail=True)
-        if sc.thresholds(sc.CURRENT) == self.TH:
+        s, e = sc.summarize(rows, submit.BOARD), build.build_entry("m", rows, {}, {}, self.TH, unlucky_fail=True)
+        if sc.thresholds(submit.BOARD) == self.TH:
             self.assertAlmostEqual(s["clean_pass"], e["clean_pass"])
             self.assertAlmostEqual(s["unlucky_fail"], e["unlucky_fail"])
         self.assertIn("clean pass rate", submit.summary_text(s))
@@ -879,7 +905,7 @@ class SubmissionReferenceTests(unittest.TestCase):
 
     def test_sets_are_the_baseline_sets(self):
         model_of = {r["trajectory_id"]: r["model"] for r in protocol.load_annotations()}
-        for draw in sc.load_references()["draws"].values():
+        for draw in sc.load_references(submit.BOARD)["draws"].values():
             for task, t in draw.items():
                 for left_out, donors in protocol.submission_references(t):
                     if left_out == "all":
@@ -1027,10 +1053,10 @@ class VerifyTests(unittest.TestCase):
         digest = submit.build_archive(runs, cls.archive)
         cls.sub = cls.tmp / "test-agent"
         cls.sub.mkdir()
-        rows = sc.score_runs(runs, "trace", log=lambda *_: None)
+        rows = sc.score_runs(runs, "trace", log=lambda *_: None, version=submit.BOARD)
         sc.write_scores(cls.sub / "scores.csv", rows)
         cls.meta = {"name": "Test", "model": "m", "agent": "a", "format": "trace", "reference_version": protocol.VERSION,
-                    "leaderboard_version": sc.CURRENT,
+                    "leaderboard_version": submit.BOARD,
                     "trajectories_url": "https://example.org/t.tar.gz", "trajectories_sha256": digest}
         (cls.sub / "metadata.json").write_text(json.dumps(cls.meta), encoding="utf-8")
 

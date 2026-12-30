@@ -873,3 +873,87 @@ class TestReviewFindings:
         p = tmp_path / "events.jsonl"
         p.write_text(json.dumps({"type": "session.start", "data": {"sessionId": "s"}, "id": "e1"}))
         assert adapters.detect(p) == "copilot"
+
+
+class TestSWEbenchContainers:
+    """Copilot CLI in a SWE-bench container, as an evaluation platform runs it: the repository at /testbed, the
+    OpenHands prompt naming it /workspace/<repo> (a link), and commands that set up conda first."""
+
+    def container_session(self, cwd="/testbed"):
+        s = Session(root="/testbed", cwd=cwd)
+        s.call("c1", "view", {"path": "/testbed/django/db/models/aggregates.py"})
+        s.call("c2", "rg", {"pattern": "def as_sql", "paths": "django/db/models/expressions.py"})
+        s.call(
+            "c3",
+            "apply_patch",
+            "*** Begin Patch\n*** Update File: /workspace/django/django/db/models/aggregates.py\n@@\n"
+            "-        extra_context['distinct'] = 'DISTINCT' if self.distinct else ''\n"
+            "+        extra_context['distinct'] = 'DISTINCT ' if self.distinct else ''\n*** End Patch\n",
+            fileEdits=[{"path": "/workspace/django/django/db/models/aggregates.py", "kind": "edit"}],
+        )
+        s.call("c4", "bash", {"command": "cd /workspace/django && sed -n 71p django/db/models/aggregates.py"})
+        s.call(
+            "c5",
+            "bash",
+            {
+                "command": "source /opt/miniconda3/etc/profile.d/conda.sh && conda activate testbed && "
+                "PYTHONPATH=. python tests/runtests.py aggregation"
+            },
+        )
+        return s
+
+    def test_workspace_link_is_the_repository(self, tmp_path):
+        st = steps(self.container_session().load(tmp_path))
+        assert st[0].log_entry.args["filePath"] == "/django/db/models/aggregates.py"
+        assert st[1].log_entry.args["searchPaths"] == ["/django/db/models/expressions.py"]
+        assert (st[2].log_entry.args["filePath"], st[2].resulting_state) == (
+            "/django/db/models/aggregates.py",
+            "file_modified:django/db/models/aggregates.py",
+        )
+        assert st[3].log_entry.args["command"] == "cd /testbed && sed -n 71p django/db/models/aggregates.py"
+
+    def test_conda_setup_is_removed(self, tmp_path):
+        st = steps(self.container_session().load(tmp_path))
+        assert st[4].log_entry.args["command"] == "PYTHONPATH=. python tests/runtests.py aggregation"
+        assert st[4].log_entry.raw_data["command_verbatim"].startswith("source /opt/miniconda3")
+
+    def test_working_directory_that_links_to_the_repository(self, tmp_path):
+        s = Session(root="/srv/checkout", cwd="/home/dev/proj")  # git resolved the link to /srv/checkout
+        s.call("c1", "view", {"path": "pkg/a.py"})
+        s.call("c2", "view", {"path": "/home/dev/proj/pkg/b.py"})
+        s.call("c3", "view", {"path": "/srv/checkout/pkg/c.py"})
+        assert [x.log_entry.args["filePath"] for x in steps(s.load(tmp_path))] == [
+            "/pkg/a.py",
+            "/pkg/b.py",
+            "/pkg/c.py",
+        ]
+
+    def test_workspace_paths_outside_swebench_stay_absolute(self):
+        ws = _Workspace(root="/home/dev/repo", cwd="/home/dev/repo")
+        assert ws.rel("/workspace/django/x.py") == "/workspace/django/x.py"
+        assert ws.command("ls /workspace/django") == "ls /workspace/django"
+        sb = _Workspace(root="/testbed", cwd="/testbed")
+        assert sb.rel("/workspace/django") == "/" and sb.rel("/workspace") == "/workspace"
+        assert sb.command("ls /workspace/django2/x /srv/workspace/django") == "ls /testbed/x /srv/workspace/django"
+
+
+def test_openhands_skill_invocations_are_skipped_quietly(tmp_path, caplog):
+    from swe_trace_sdk._generator_openhands import OpenHandsTraceGenerator
+
+    events = [
+        {"id": 1, "source": "agent", "action": "invoke_skill", "args": {"name": "simplified-technical-english"}},
+        {
+            "id": 2,
+            "source": "agent",
+            "observation": "invoke_skill",
+            "cause": 1,
+            "content": "# Simplified Technical English",
+        },
+        {"id": 3, "source": "agent", "action": "run", "args": {"command": "ls /testbed"}},
+        {"id": 4, "source": "agent", "observation": "run", "cause": 3, "content": "django"},
+    ]
+    p = _write(tmp_path / "trajectory.json", events)
+    with caplog.at_level(logging.WARNING):
+        t = OpenHandsTraceGenerator().generate(str(p))
+    assert [s.resulting_state for s in steps(t)] == ["terminal:ls"]
+    assert "invoke_skill" not in caplog.text

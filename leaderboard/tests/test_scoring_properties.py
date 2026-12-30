@@ -57,7 +57,8 @@ def rows_of(task: str) -> list[dict]:
 
 
 def released_versions() -> list[dict]:
-    return [v for v in VERSIONS["versions"] if (LEADERBOARD / v["scores"]).is_file()]
+    # version 2 reproduces from its reference pack, which the tests do not download (v2/README.md)
+    return [v for v in VERSIONS["versions"] if v.get("scores") and (LEADERBOARD / v["scores"]).is_file()]
 
 
 def core_versions() -> list[str]:

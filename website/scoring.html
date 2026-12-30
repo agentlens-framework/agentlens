@@ -249,6 +249,15 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+#cutoffs h3 { margin: 30px 0 0; }
+#cutoffs p { margin: 12px 0 0; }
+.twrap { overflow-x: auto; margin-top: 14px; }
+table.pool { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+table.pool th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--rule); padding: 6px 8px; }
+table.pool td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+table.pool .nr { text-align: right; font-variant-numeric: tabular-nums; }
+table.pool td small { color: var(--faint); display: block; }
 </style>
 </head>
 <body>
@@ -295,7 +304,7 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
   <!-- 2. Reference -->
   <section class="step" id="reference">
     <h2><span class="num">2</span>The reference: what known-good runs share</h2>
-    <p class="sub">For each task, five passing runs by <em>other</em> models (fewer on the few tasks with fewer passing runs) are merged into one graph (a PTA). Only the steps that at least two of them took are kept.</p>
+    <p class="sub">For each task, five passing runs by <em>other</em> models, from both harnesses (fewer on the few tasks with fewer passing runs), are merged into one graph (a PTA). Only the steps that at least two of them took are kept.</p>
     <div class="figure reveal">
       <div class="stepper" role="group" aria-label="Reference steps">
         <button type="button" data-stage="rows" aria-pressed="true">1 · Five reference runs</button>
@@ -332,7 +341,7 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
 
       <article class="metric reveal">
         <header><h3>Coherence</h3><span class="w" style="background: var(--m-coh)">27.8%</span></header>
-        <p>Does the run move forward through the stages, or keep going back? Moving to a later stage counts as forward, and so does moving to bookkeeping (orchestration); returning to an earlier stage, here from verify back to implement, counts as a step back. Staying in the same stage counts as neither. Repeating the same action on the same file three or more times in a row also lowers it.</p>
+        <p>Does the run move forward through the stages, or keep going back? Moving to a later stage counts as forward, and so does moving to bookkeeping (orchestration); returning to an earlier stage, here from verify back to implement, counts as a step back. Staying in the same stage counts as neither. Repeating the same kind of action on the same target three or more times in a row, in separate calls, also lowers it: the same search, file view or script, or the same tool on the same file. Three different commands in a row are not a repeat, and neither are the pieces of one chained command.</p>
         <div class="scroll"><svg viewBox="0 0 640 70" id="fig-coh" aria-label="Three forward moves and one step back"></svg></div>
         <div class="val">forward / (forward + back) × (1 − repeats share) = 3 / (3 + 1) × (1 − 0) = <b>0.75</b></div>
       </article>
@@ -443,22 +452,22 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
         <div>
           <h3>A model on the table</h3>
           <div class="ring" id="ring-base"></div>
-          <p class="caption" style="margin-top: 0">For example, Claude Opus 4.6's references come from the other 7 models only. On two tasks that only one other model solved, 7 runs of Opus 4.5 and Sonnet 4.5 have to use a fallback reference that includes their own model's runs.</p>
+          <p class="caption" style="margin-top: 0">For example, Claude Opus 5.5's references never include its own runs, in either harness. On the few tasks where fewer than two runs of other models pass, a fallback reference includes the model's own runs, and the model's details say how many runs this affects.</p>
         </div>
         <div>
           <h3>A submitted agent</h3>
           <div class="ring" id="ring-sub"></div>
-          <p class="caption" style="margin-top: 0">It is scored against each model's set in turn (one model left out each time; 7 sets on a few tasks), and the scores are averaged. <span class="avgline" id="sub-line"></span></p>
+          <p class="caption" style="margin-top: 0">Its references come from every model on the table, drawn by the same rules. <span class="avgline" id="sub-line"></span></p>
         </div>
       </div>
-      <p class="caption">Which five runs make up each reference is a random pick. Every run is scored under five fixed picks, the same for everyone, and the scores are averaged.</p>
+      <p class="caption">The five runs of a reference follow fixed rules: one run per model before any model gives a second, older models (those in version 1) and newer ones taking turns, and the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task. Every run is scored under five fixed shuffles, the same for everyone: its score is the average of the five, and its tier comes from that average.</p>
     </div>
   </section>
 
   <!-- 7. Tiers -->
   <section class="step" id="tiers">
     <h2><span class="num">7</span>Tiers: pass or fail, combined with quality</h2>
-    <p class="sub">Each run gets a tier from its outcome and its quality.</p>
+    <p class="sub">Each run gets one tier, from its outcome and its quality averaged over the five reference draws.</p>
     <div class="figure reveal" id="fig-tiers">
       <div class="tscale">
         <div class="lab">Runs that pass</div>
@@ -472,17 +481,56 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
         <div class="ticks" id="ticks-fail"></div>
       </div>
       <div class="cols">
-        <div class="col"><h3 style="color: var(--lucky)">Lucky pass</h3><p>Passes the tests, but through a weak process: low agreement with how known-good runs solve the task.</p></div>
-        <div class="col"><h3 style="color: var(--unlucky)">Unlucky fail</h3><p>Went about the fix well, often editing the right function, but the final change was subtly wrong.</p></div>
+        <div class="col"><h3 style="color: var(--ideal)">Ideal pass</h3><p>A sound process: runs that score like this are judged sound, with at most minor waste, far more often than other runs.</p></div>
+        <div class="col"><h3 style="color: #3d8fb8">Different route</h3><p>Scores below 65, but changed all the code a known-good run changed, on a task the agent passes in at least 80% of its runs. It counts as a clean pass.</p></div>
+        <div class="col"><h3 style="color: var(--lucky)">Lucky pass</h3><p>Every other pass below 65: the process does not support the pass, and such patches are far more often wrong.</p></div>
+        <div class="col"><h3 style="color: var(--unlucky)">Unlucky fail</h3><p>Went about the fix soundly, but the final change was wrong.</p></div>
       </div>
-      <p class="caption">The cutoffs are set so that each tier's overall share across the reference models is as close as possible to the previous version of the leaderboard.</p>
+      </div>
+    <div id="cutoffs">
+      <h3>How the cutoffs are set</h3>
+      <p>Each tier is as wide as the evidence allows. Its cutoff gives the widest band in which being in the tier is at
+      least twice as likely for runs that have the tier's property as for runs that do not (a likelihood ratio of 2, the
+      usual lower bound for evidence that changes a judgement), with a 95% interval, resampling tasks, above 1.</p>
+      <p>Lucky's property is an unsupported pass: the patch fails a test of the issue's behaviour that the official fix
+      passes, under either of two sets of tests written from the issue and the official fix by two model families.
+      Ideal's property is a sound process: both judges of a blind review rate it at least 4 of 5 (sound, with at most
+      minor waste). The judges, two Claude models (Opus and Sonnet), saw neither the model nor the score. Ideal must
+      meet the rule on both review sets, the version 1 runs (8 older models) and a sample of version 2 runs,
+      each weighted back to its share of all passes.</p>
+      <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th>
+      <th scope="col" class="nr">Runs</th><th scope="col" class="nr">Widest band</th>
+      <th scope="col" class="nr">In the band vs the rest</th><th scope="col" class="nr">Likelihood ratio</th>
+      <th scope="col" class="nr">Fitted without each model</th></tr></thead><tbody><tr><td>Lucky</td><td>the patch fails a test of the issue (version 1 runs)</td><td class="nr">848</td><td class="nr">below 65</td><td class="nr">31% vs 14%</td><td class="nr">2.44 <small>(1.06–5.44)</small></td><td class="nr">56–68</td></tr><tr><td>Ideal</td><td>both judges rate the process sound (version 1 runs)</td><td class="nr">141</td><td class="nr">from 73</td><td class="nr">75% vs 42%</td><td class="nr">2.08 <small>(1.11–5.80)</small></td><td class="nr">73–76</td></tr><tr><td>Ideal</td><td>both judges rate the process sound (version 2 runs)</td><td class="nr">301</td><td class="nr">from 76</td><td class="nr">92% vs 76%</td><td class="nr">2.64 <small>(1.34–9.65)</small></td><td class="nr">76–78</td></tr></tbody></table></div>
+      <p>Lucky is below 65, the widest band of the test evidence. Ideal is from 76, the higher of the two review sets'
+      cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff stays within the range shown.</p>
+      <p>The Lucky cutoff was fitted on version 1 runs only, so the version 2 review also checks it on other models and
+    both harnesses. Neither judge rated any version 2 pass as trial and error, so the check uses the next label down,
+    not earned (at least one judge rated the process notably wasteful): passes below 65 were rated not earned
+    43% of the time, against 19% for the rest (likelihood ratio
+    3.1, interval 1.4–7.8).</p>
+      <p>At the same score, the judges rate the runs of Claude models higher than those of GPT models, so the
+      judge-based numbers may lean toward Claude models. The ranking does not use them.</p>
+      <h3>What the tiers mean in practice</h3>
+      <p>On the version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
+      and tested runs behind each row.</p>
+      <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="nr">Share of passes</th>
+      <th scope="col" class="nr">Judged sound</th><th scope="col" class="nr">Judge rating (1–5)</th>
+      <th scope="col" class="nr">Wrong patches</th><th scope="col" class="nr">Runs</th></tr></thead><tbody><tr><td>Ideal</td><td class="nr">27%</td><td class="nr">100%</td><td class="nr">4.58 <small>(4.3–4.8)</small></td><td class="nr">10% <small>(4%–18%)</small></td><td class="nr">37 · 236</td></tr><tr><td>Solid</td><td class="nr">61%</td><td class="nr">40%</td><td class="nr">3.67 <small>(3.3–4.0)</small></td><td class="nr">15% <small>(7%–26%)</small></td><td class="nr">62 · 516</td></tr><tr><td>Different route</td><td class="nr">9%</td><td class="nr">70%</td><td class="nr">4.17 <small>(3.0–4.7)</small></td><td class="nr">18% <small>(6%–35%)</small></td><td class="nr">25 · 74</td></tr><tr><td>Lucky</td><td class="nr">3%</td><td class="nr">47%</td><td class="nr">3.59 <small>(2.8–3.8)</small></td><td class="nr">77% <small>(33%–94%)</small></td><td class="nr">17 · 22</td></tr></tbody></table></div>
+      <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges
+      rated bad from the rest well (AUROC 0.79), but wrong patches from correct ones only
+      weakly (AUROC 0.60). Ideal runs are judged sound far more often than Solid ones
+      (60 points more, interval 41 to 78), but their patches are not shown
+      to be more often correct. Lucky passes' patches are wrong far more often (62 points more, interval
+      23 to 81), which is why they do not count as clean passes. Different route passes are
+      no worse than Solid ones on either count, so they count as clean passes.</p>
     </div>
   </section>
 
   <!-- 8. Table -->
   <section class="step" id="table">
     <h2><span class="num">8</span>From runs to the table</h2>
-    <p class="sub">A submitted agent runs every task 5 times; the models on the table have 1 to 6 runs per task. Every task counts equally, however many runs it has.</p>
+    <p class="sub">Every entry on the table has 5 runs of every task, and a submitted agent runs every task 5 times too. Every task counts equally.</p>
     <div class="figure reveal">
       <div class="grid5" id="grid5"></div>
       <div class="legend" style="margin-top: 14px">
@@ -493,7 +541,7 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
       <p class="caption">Clean pass % = the average over tasks of each task's share of clean passes. Here: <span id="grid-avg"></span>. A task a model has no runs on counts as failed.</p>
     </div>
     <div class="cols">
-      <div class="col"><h3>Clean pass %</h3><p>Share of runs that pass and are not Lucky. The table is ranked by it. The ± shows how much it could move if the agent ran the same tasks again.</p></div>
+      <div class="col"><h3>Clean pass %</h3><p>Share of runs that pass and are not Lucky (a Different route counts as clean). The table is ranked by it. The ± shows how much it could move if the agent ran the same tasks again.</p></div>
       <div class="col"><h3>Pass %</h3><p>Share of runs that pass the official tests.</p></div>
       <div class="col"><h3>Quality</h3><p>Average quality of the agent's passing runs, with every task counting equally, and a 95% interval.</p></div>
       <div class="col"><h3>Lucky % · Unlucky fail %</h3><p>Share of passing runs that are Lucky, and of failing runs that are Unlucky fails.</p></div>
@@ -505,7 +553,7 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
   </footer>
 </div>
 
-<script id="scoring-data" type="application/json">{"label":"Version 1.3","thresholds":{"ideal_min":79,"lucky_max":61,"partial_fail_min":58},"models":["Claude Opus 4.5","Claude Opus 4.6","Claude Sonnet 4.5","GPT-5.2-Codex","Gemini 2.5 Pro","GPT-4.1","GPT-5.3-Codex","GPT-4o"]}</script>
+<script id="scoring-data" type="application/json">{"label": "Version 2", "thresholds": {"lucky_max": 65, "ideal_min": 76, "partial_fail_min": 65}, "models": ["Claude Opus 4.5", "Claude Opus 4.6", "Claude Opus 5.5", "Claude Sonnet 4.5", "Claude Sonnet 5.5", "GPT-4.1", "GPT-4o", "GPT-5.2-Codex", "GPT-5.3-Codex", "GPT-6.2 Sol", "GPT-6.3 Astra", "Gemini 2.5 Pro"]}</script>
 <script>
 (function () {
   "use strict";
@@ -782,17 +830,12 @@ footer { max-width: var(--col); margin: 72px auto 0; padding-top: 20px; border-t
 
   // ── Reference sets ──────────────────────────────────────────────────
   var models = data.models;
-  var selfIdx = Math.max(0, models.indexOf("Claude Opus 4.6"));
+  var selfIdx = Math.max(0, models.indexOf("Claude Opus 5.5"));
   $("ring-base").innerHTML = models.map(function (m, i) { return '<span class="mdl ' + (i === selfIdx ? "self" : "in-ref") + '">' + m + "</span>"; }).join("");
   var ringSub = $("ring-sub");
   ringSub.innerHTML = models.map(function (m) { return '<span class="mdl in-ref">' + m + "</span>"; }).join("");
   var subIdx = 0, subTimer = null;
-  function cycle() {
-    var spans = ringSub.querySelectorAll(".mdl");
-    spans.forEach(function (s, i) { s.className = "mdl " + (i === subIdx ? "out" : "in-ref"); });
-    $("sub-line").textContent = "Set " + (subIdx + 1) + " of " + models.length + ": " + models[subIdx] + " left out.";
-    subIdx = (subIdx + 1) % models.length;
-  }
+  function cycle() { $("sub-line").textContent = ""; }
 
   // ── Tiers ───────────────────────────────────────────────────────────
   function bands(id, parts) {

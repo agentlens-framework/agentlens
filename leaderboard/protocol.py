@@ -34,6 +34,7 @@ K = 5
 MIN_DONORS = 2
 SEEDS = (42, 1, 2, 3, 4)
 SUBMISSION = "_submission"
+MAX_STEPS = 100     # the reference runs' step budget; a submitted run may not have a larger one
 
 ROOT = Path(__file__).resolve().parent.parent
 ANNOTATIONS = ROOT / "agentlens-bench" / "annotations" / "trajectories.csv"

@@ -17,7 +17,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from .._generator import (
+from ..intent import label_trace_intents
+from ..models import LogEntry, State, Trace, Transition
+from .canonical import (
     _build_observation,
     _compute_content_description,
     _compute_content_hash,
@@ -25,8 +27,6 @@ from .._generator import (
     _extract_files_touched,
     _extract_location_info,
 )
-from ..intent import label_trace_intents
-from ..models import LogEntry, State, Trace, Transition
 
 __all__ = ["build_trace"]
 

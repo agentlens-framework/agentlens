@@ -1,6 +1,20 @@
 {
-  "current": "v1.3",
+  "current": "v2",
   "versions": [
+    {
+      "id": "v2",
+      "label": "Version 2",
+      "board": "v2",
+      "changes": [
+        "100 tasks from SWE-bench Verified: the 47 of version 1 and 53 more.",
+        "Two harnesses, OpenHands and GitHub Copilot CLI: each model and harness is its own entry, with a filter by harness and a comparison of the harnesses on equal terms.",
+        "Reference runs come from every model and both harnesses, never the model being scored: one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models.",
+        "A blind retry is the same kind of action on the same target again, in a separate call.",
+        "Each run gets one tier, from its quality score averaged over the five reference draws.",
+        "Each tier is as wide as the evidence allows: Lucky below 65 (patches that fail independent tests of the issue), Ideal from 76 (processes that blind judges rate sound).",
+        "A new tier, Different route: a low-scoring pass that changed all the code a known-good run changed, on a task the agent passes in at least 80% of its runs. It counts as a clean pass."
+      ]
+    },
     {
       "id": "v1.3",
       "label": "Version 1.3",

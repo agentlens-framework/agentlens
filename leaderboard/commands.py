@@ -352,10 +352,13 @@ def normalize(segment: str) -> str:
 
 
 class Shell:
-    """The working directory of a terminal session, relative to the repository ("" is its root; None outside it)."""
+    """The working directory of a terminal session: cwd is relative to the repository ("" is its root; None outside
+    it), and where names the directory anywhere ("?1", "?2", ... when it cannot be told)."""
 
     def __init__(self) -> None:
         self.cwd: str | None = ""
+        self.where = REPO_ROOT
+        self._unknown = 0
 
     def cd(self, segment: str) -> None:
         s = segment.strip()
@@ -364,8 +367,12 @@ class Shell:
         m = re.match(r"^(?:cd|pushd)\s+(?:--\s+)?([\"']?)([^\s\"';&|$`]+)\1\s*$", s)
         if not m or m.group(2) == "-":
             self.cwd = None              # home, the previous directory, popd, or a directory we cannot tell
+            self._unknown += 1
+            self.where = f"?{self._unknown}"
             return
         self.cwd = resolve(m.group(2), self.cwd)
+        path = m.group(2)
+        self.where = path if path.startswith("~") else posixpath.normpath(posixpath.join(self.where, path))
 
 
 def resolve(path: str, cwd: str | None) -> str | None:

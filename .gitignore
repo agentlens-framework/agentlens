@@ -207,3 +207,8 @@ marimo/_lsp/
 __marimo__/
 
 .vscode/
+# per task-draw caches of leaderboard/v2/score_v2.py
+leaderboard/results/*.parts/
+
+# the v2 reference pack (fetched with leaderboard/v2/reference_pack.py fetch; published separately)
+agentlens-bench-v2/

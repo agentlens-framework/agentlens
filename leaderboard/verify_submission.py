@@ -21,6 +21,10 @@
 Scoring is deterministic, so an honest submission always reproduces exactly. Pass/fail is
 not taken on trust: CI evaluates every patch itself.
 
+A submission is checked and scored for the leaderboard version its metadata.json names
+(leaderboard_version): the current version, or v2 (AgentLens-Bench v2, which needs the v2 reference
+pack: python leaderboard/v2/reference_pack.py fetch).
+
 Usage (requires the SDK: pip install ./sdk):
     python leaderboard/verify_submission.py select changed_files.txt
     python leaderboard/verify_submission.py verify leaderboard/submissions/my-agent --report report.md
@@ -43,6 +47,7 @@ from pathlib import Path, PurePosixPath
 import protocol
 import score_submission as sc
 import submit
+from benchmarks import CURRENT as bench
 
 HERE = Path(__file__).resolve().parent
 SUBMISSIONS_PREFIX = "leaderboard/submissions/"
@@ -50,7 +55,7 @@ ALLOWED_FILES = {"metadata.json", "scores.csv", "README.md"}
 REQUIRED_META = ("name", "model", "agent", "format", "trajectories_url", "trajectories_sha256", "reference_version")
 MAX_MEMBERS = 10_000
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-SWEBENCH_VERSION = "5.0.2"    # pinned, so a submission's results do not depend on when it was checked
+SWEBENCH_VERSION = bench.HARNESS_VERSION    # pinned in CI, so a submission's results do not depend on when it was checked
 
 
 class Failed(Exception):
@@ -121,12 +126,22 @@ def check_metadata(sub: Path) -> dict:
         raise Failed("trajectories_url must be an https:// link")
     if not SHA_RE.match(str(meta["trajectories_sha256"])):
         raise Failed("trajectories_sha256 must be a lowercase hex SHA-256 (submit.py prepare writes it)")
-    if meta["reference_version"] != protocol.VERSION:
-        raise Failed(f"reference_version is {meta['reference_version']!r}; this leaderboard scores {protocol.VERSION!r}")
-    if meta.get("leaderboard_version", "v1") != sc.CURRENT:
-        raise Failed(f"leaderboard_version is {meta.get('leaderboard_version', 'v1')!r}; the current version is "
-                     f"{sc.CURRENT!r}. Prepare the submission again with the latest submit.py")
+    version = meta.get("leaderboard_version", "v1")
+    if version not in sc.BOARDS:
+        raise Failed(f"leaderboard_version is {version!r}; submissions are accepted for {' or '.join(sc.BOARDS)}. "
+                     "Prepare the submission again with the latest submit.py")
+    expected = sc.board(version)["reference_version"]
+    if meta["reference_version"] != expected:
+        raise Failed(f"reference_version is {meta['reference_version']!r}; leaderboard {version} scores {expected!r}")
+    if version == "v2" and not str(meta.get("harness", "")).strip():
+        raise Failed("metadata.json is missing \"harness\" (a v2 entry is a model in a harness; submit.py writes it)")
     return meta
+
+
+def use_board(meta: dict) -> str:
+    """Make submit.py's checks use the submission's leaderboard version; returns it."""
+    submit.BOARD = meta.get("leaderboard_version", "v1")
+    return submit.BOARD
 
 
 def download(url: str, dest: Path, max_bytes: int) -> None:
@@ -238,6 +253,7 @@ def verify_one(sub: Path, archive: Path | None, max_mb: int, log=print, tasks: s
         try:
             meta = step("metadata.json is complete", lambda: check_metadata(sub))
             rep["meta"] = meta
+            version = use_board(meta)
             local = archive or tmp / "trajectories.tar.gz"
             if archive is None:
                 step("trajectories archive downloads", lambda: download(meta["trajectories_url"], local, max_bytes))
@@ -281,17 +297,21 @@ def verify_one(sub: Path, archive: Path | None, max_mb: int, log=print, tasks: s
             if evaluated is not None:
                 step("pass/fail matches CI's own SWE-bench evaluation of every patch",
                      lambda: compare_evaluation(runs, evaluated))
-            rows = sc.score_runs(runs, meta["format"], log=log)
+            rows = sc.score_runs(runs, meta["format"], sc.load_references(version), log=log, version=version)
             step("re-scored results match scores.csv", lambda: compare_scores(sub / "scores.csv", rows))
-            rep["summary"] = sc.summarize(rows)
+            rep["summary"] = sc.summarize(rows, version)
             rep["ok"] = True
         except Failed:
             return rep
 
     try:
-        import build
-
-        entries = build.collect_entries()
+        if meta.get("leaderboard_version") == "v2":
+            from v2 import build_v2
+            entries = build_v2.collect_entries()
+        else:
+            import build
+            version = meta.get("leaderboard_version", "v1")
+            entries = build.collect_entries(next(v for v in build.load_versions()["versions"] if v["id"] == version))
         me = next(e for e in entries if e["id"] == f"sub-{sub.name}")
         rep["rank"] = {"rank": me["rank"], "clean_pass": me["clean_pass_rank"], "quality": me["quality_rank"],
                        "pass": me["pass_rank"], "of": len(entries), "ideal": me["ideal"], "lucky": me["lucky"]}
@@ -316,6 +336,7 @@ def fetch_and_extract(sub: Path, dest: Path, archive: Path | None, max_mb: int) 
 def plan(sub: Path, out: Path, archive: Path | None, max_mb: int) -> list[str]:
     """Extract the archive into out/archive and return the tasks it has runs of (for CI's evaluation jobs)."""
     meta = fetch_and_extract(sub, out / "archive", archive, max_mb)
+    use_board(meta)
     runs_csv = out / "archive" / "runs.csv"
     if not runs_csv.is_file():
         raise Failed("archive has no runs.csv at its top level")
@@ -326,7 +347,7 @@ def plan(sub: Path, out: Path, archive: Path | None, max_mb: int) -> list[str]:
 
 
 def _run_harness(task: str, patch: str, work: Path, run_id: str) -> bool:
-    """Whether the patch resolves the task under the official SWE-bench Verified harness."""
+    """Whether the patch resolves the task under the benchmark's official harness."""
     import subprocess
 
     if not patch.strip():
@@ -335,13 +356,11 @@ def _run_harness(task: str, patch: str, work: Path, run_id: str) -> bool:
     preds = work / f"{run_id}.jsonl"
     preds.write_text(json.dumps({"instance_id": task, "model_name_or_path": run_id, "model_patch": patch}) + "\n",
                      encoding="utf-8")
-    subprocess.run([sys.executable, "-m", "swebench.harness.run_evaluation", "--dataset_name", submit.SWEBENCH_DATASET,
-                    "--predictions_path", str(preds.resolve()), "--instance_ids", task, "--run_id", run_id,
-                    "--max_workers", "1", "--report_dir", str(work.resolve())], check=True, cwd=work)
-    reports = [p for p in work.glob(f"*.{run_id}.json") if submit.read_report(p) is not None]
-    if not reports:
+    subprocess.run(bench.harness_command(preds, [task], run_id, workers=1), check=True, cwd=work)
+    report = bench.find_report(work, run_id)
+    if report is None:
         raise Failed(f"the SWE-bench harness wrote no report for {task} ({run_id})")
-    return task in submit.read_report(reports[0])
+    return task in bench.read_report(report)
 
 
 def evaluate_task(archive_dir: Path, task: str, out: Path, work: Path) -> dict:

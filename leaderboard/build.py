@@ -1,8 +1,11 @@
-"""Build the AgentLens leaderboard pages from website/leaderboard.html.
+"""Build the AgentLens leaderboard pages from leaderboard/templates/ into website/.
 
 The current version (versions.json) is website/leaderboard.html; every earlier
 version gets its own page, website/leaderboard-<id>.html, built from the same
 template with that version's table, scoring method, and the changes made since.
+A version with "board": "v2" (AgentLens-Bench v2) is built by v2/build_v2.py:
+its board, its 47-task view (leaderboard-v2-47.html) and, when it is the current
+version, the scoring page (website/scoring.html).
 A "Versions" side panel links them all. For each version: baseline scores come from
 the version's scores file (written by score.py), and submitted agents from
 leaderboard/submissions/<name>/: metadata.json and scores.csv (written by
@@ -33,13 +36,21 @@ HERE = Path(__file__).resolve().parent
 ROOT = protocol.ROOT
 VERSIONS = HERE / "versions.json"
 SUBMISSIONS = HERE / "submissions"
-PAGE = ROOT / "website" / "leaderboard.html"
-SCORING_PAGE = ROOT / "website" / "scoring.html"   # the step-by-step explainer of the current version
+TEMPLATE = HERE / "templates" / "leaderboard.html"            # every leaderboard page is built from it
+SCORING_TEMPLATE = HERE / "templates" / "scoring.html"         # the step-by-step explainer
+OUT = ROOT / "website"
+PAGE = OUT / "leaderboard.html"                                # the current version's page
+SCORING_PAGE = OUT / "scoring.html"                            # the explainer of the current version
 MODELS = HERE / "models.json"
 
 REPO_URL = "https://github.com/agentlens-framework/agentlens"
 
 HIST_BIN = 5  # histogram bin width in score points
+# Different route (version 2): a pass scoring below the Lucky cutoff that changed all the code one known-good run
+# changed (edit location of at least ROUTE_LOCATION_MIN) on a task the agent passes steadily (at least ROUTE_STEADY_MIN
+# of its runs on the task pass)
+ROUTE_LOCATION_MIN = 99.9
+ROUTE_STEADY_MIN = 0.8
 
 WASTE_COLUMNS = {
     "regression_loops": "regression_loop_waste",
@@ -66,7 +77,8 @@ def _pct(n: float, d: float) -> float:
 
 
 def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[str, dict], th: dict,
-                unlucky_fail: bool = False, all_tasks: list[str] | None = None) -> dict:
+                unlucky_fail: bool = False, all_tasks: list[str] | None = None, different_route: bool = False,
+                run_tiers: bool = False) -> dict:
     """One leaderboard entry from per-trajectory, per-draw score rows.
 
     ``rows`` need trajectory_id, task_id, passed, quality_score and draw. Waste
@@ -78,6 +90,17 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     each task has weight 1, shared by its runs, and a task with no runs counts
     as one failed run. Rates and tier shares use these weights; the run counts
     shown next to them stay plain counts. Without it, all runs are pooled.
+
+    With ``different_route``, a pass below the Lucky cutoff is a Different route
+    instead of Lucky when it changed all the code one known-good run changed, on a
+    task the agent passes steadily (ROUTE_LOCATION_MIN, ROUTE_STEADY_MIN). A
+    Different route counts as a clean pass. Rows then need location_score.
+
+    With ``run_tiers``, a run's tier comes from its mean score over the draws
+    (and, for Different route, its best edit location: the closest reference
+    run over all draws), so each run has one tier; the quality average and
+    its interval still use every draw. Without it, each draw's row is tiered
+    on its own score.
     """
     # Draws are grouped by seed. A submission has one draw per seed and reference set
     # ("<seed>/<left-out model>"); its sets are averaged within the seed, so a task with fewer
@@ -90,6 +113,36 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     not_run = sorted(set(all_tasks) - present) if all_tasks is not None else []
     n_tasks = len(present) + len(not_run)
 
+    # tasks the agent passes steadily (Different route); each run counted once
+    passed_by_run = {r["trajectory_id"]: (r["task_id"], r["passed"] == "True") for r in rows}
+    task_passes: dict[str, list[bool]] = defaultdict(list)
+    for task, ok in passed_by_run.values():
+        task_passes[task].append(ok)
+    steady = {t: mean(v) >= ROUTE_STEADY_MIN for t, v in task_passes.items()}
+
+    # the score and edit location a row is tiered on: its own, or with run_tiers its run's means over the draws
+    run_q: dict[str, list[float]] = defaultdict(list)
+    run_loc: dict[str, list[float]] = defaultdict(list)
+    for r in rows:
+        if r["quality_score"] not in ("", None):
+            run_q[r["trajectory_id"]].append(float(r["quality_score"]))
+        if r.get("location_score") not in ("", None):
+            run_loc[r["trajectory_id"]].append(float(r["location_score"]))
+
+    def tier_score(r: dict) -> float:
+        return mean(run_q[r["trajectory_id"]]) if run_tiers else float(r["quality_score"])
+
+    def route(r: dict) -> bool:
+        """A low-scoring pass that is a Different route rather than Lucky."""
+        if not different_route or not steady[r["task_id"]]:
+            return False
+        if run_tiers:
+            # all the code one known-good run changed: the closest reference run over all the draws
+            locs = run_loc.get(r["trajectory_id"])
+            return bool(locs) and max(locs) >= ROUTE_LOCATION_MIN
+        loc = r.get("location_score")
+        return loc not in ("", None) and float(loc) >= ROUTE_LOCATION_MIN
+
     # Per-draw statistics, averaged over draws; "w_" keys are task-weighted
     per_draw = []
     for d_rows in draws.values():
@@ -101,19 +154,37 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         for r in d_rows:
             # one = this row's share of one run (1 / reference sets); w = its share of the task when weighted
             one = len(task_runs_d[r["task_id"]]) / per_task[r["task_id"]]
-            x, w = float(r["quality_score"]), (1 / per_task[r["task_id"]] if all_tasks is not None else one)
+            w = 1 / per_task[r["task_id"]] if all_tasks is not None else one
+            scored = r["quality_score"] not in ("", None)
+            if not scored and not (run_tiers and run_q[r["trajectory_id"]]):
+                # no reference (no other run of the task passes): it counts as a pass, and as a clean one, since
+                # there is nothing to call it Lucky against, or as a fail; it has no score and no tier
+                tier = ["passing", "clean", "unscored"] if r["passed"] == "True" else ["failing"]
+                for k in tier:
+                    stat[k] += one
+                    stat["w_" + k] += w
+                continue
+            # with run_tiers, a draw without a reference still takes the tier of its run's mean score
+            xt = tier_score(r)
             if r["passed"] == "True":
-                tier = ["passing"] + (["ideal"] if x >= th["ideal_min"] else []) + (["lucky"] if x < th["lucky_max"] else ["clean"])
-                stat["w_quality"] += w * x
+                low = xt < th["lucky_max"]
+                tier = (["passing"] + (["ideal"] if xt >= th["ideal_min"] else [])
+                        + (["different_route", "clean"] if low and route(r) else ["lucky"] if low else ["clean"]))
+                if scored:
+                    stat["w_quality"] += w * float(r["quality_score"])
+                else:
+                    stat["w_no_score"] += w
             else:
-                band = "unlucky_fail" if unlucky_fail and x >= th["ideal_min"] else "partial_fail" if x >= th["partial_fail_min"] else None
+                band = ("unlucky_fail" if unlucky_fail and xt >= th["ideal_min"]
+                        else "partial_fail" if xt >= th["partial_fail_min"] else None)
                 tier = ["failing"] + ([band] if band else [])
             for k in tier:
                 stat[k] += one
                 stat["w_" + k] += w
         stat["w_failing"] += len(not_run)
         total = stat["w_passing"] + stat["w_failing"]
-        stat["quality"] = stat["w_quality"] / stat["w_passing"] if stat["w_passing"] else 0.0
+        with_score = stat["w_passing"] - stat["w_unscored"] - stat["w_no_score"]
+        stat["quality"] = stat["w_quality"] / with_score if with_score else 0.0
         # share of all runs (tasks, when weighted) that pass and are not Lucky
         stat["clean_pass"] = _pct(stat["w_clean"], total)
         stat["pass_rate"] = _pct(stat["w_passing"], total)
@@ -126,7 +197,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     runs = {r["trajectory_id"]: r for r in rows}
     traj: dict[str, list[float]] = defaultdict(list)
     for r in rows:
-        if r["passed"] == "True":
+        if r["passed"] == "True" and r["quality_score"] not in ("", None):
             traj[r["trajectory_id"]].append(float(r["quality_score"]))
     traj_means = [mean(v) for v in traj.values()]
     # histogram of passing runs: each run's rows (one per draw and reference set) share its count of 1
@@ -135,17 +206,22 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         rows_per_run[r["trajectory_id"]] += 1
     hist = [0.0] * (100 // HIST_BIN)
     for r in rows:
-        if r["passed"] == "True":
-            hist[min(int(float(r["quality_score"]) // HIST_BIN), len(hist) - 1)] += 1 / rows_per_run[r["trajectory_id"]]
+        if r["passed"] == "True" and r["quality_score"] not in ("", None):
+            # with run_tiers each run is placed by its mean, the score its tier comes from
+            hist[min(int(tier_score(r) // HIST_BIN), len(hist) - 1)] += 1 / rows_per_run[r["trajectory_id"]]
 
     ann_pass = [annotations[t] for t, r in runs.items() if r["passed"] == "True" and t in annotations]
     counts = {k: round(avg.get(k, 0.0)) for k in ("passing", "failing", "ideal", "lucky", "partial_fail", "unlucky_fail")}
-    counts["solid"] = counts["passing"] - counts["ideal"] - counts["lucky"]
+    if different_route:
+        counts["different_route"] = round(avg.get("different_route", 0.0))
+    counts["solid"] = counts["passing"] - counts["ideal"] - counts["lucky"] - counts.get("different_route", 0)
     counts["off_track"] = counts["failing"] - counts["partial_fail"] - counts["unlucky_fail"]
     # shares from the (weighted) draw averages; the counts above are rounded plain counts
     w = lambda k: avg.get("w_" + k, 0.0)  # noqa: E731
     shares = {k: round(_pct(w(k), w("passing")), 1) for k in ("ideal", "lucky")}
-    shares["solid"] = round(_pct(w("passing") - w("ideal") - w("lucky"), w("passing")), 1)
+    if different_route:
+        shares["different_route"] = round(_pct(w("different_route"), w("passing")), 1)
+    shares["solid"] = round(_pct(w("passing") - w("ideal") - w("lucky") - w("different_route"), w("passing")), 1)
     for k in ("partial_fail", "unlucky_fail"):
         shares[k] = round(_pct(w(k), w("failing")), 1)
     shares["off_track"] = round(_pct(w("failing") - w("partial_fail") - w("unlucky_fail"), w("failing")), 1)
@@ -155,7 +231,9 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     clean_run: dict[str, list[float]] = defaultdict(list)
     task_of: dict[str, str] = {}
     for r in rows:
-        clean_run[r["trajectory_id"]].append(r["passed"] == "True" and float(r["quality_score"]) >= th["lucky_max"])
+        has_tier = r["quality_score"] not in ("", None) or (run_tiers and run_q[r["trajectory_id"]])
+        clean_run[r["trajectory_id"]].append(r["passed"] == "True" and (not has_tier or tier_score(r) >= th["lucky_max"]
+                                                                       or route(r)))
         task_of[r["trajectory_id"]] = r["task_id"]
     by_task_clean: dict[str, list[float]] = defaultdict(list)
     for t, v in clean_run.items():
@@ -174,8 +252,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     if unlucky_fail:
         in_band: dict[str, list[bool]] = defaultdict(list)
         for r in rows:
-            if r["passed"] != "True":
-                in_band[r["trajectory_id"]].append(float(r["quality_score"]) >= th["ideal_min"])
+            if r["passed"] != "True" and r["quality_score"] not in ("", None):
+                in_band[r["trajectory_id"]].append(tier_score(r) >= th["ideal_min"])
         for t, v in in_band.items():
             if sum(v) > len(v) / 2:
                 unlucky_tasks[runs[t]["task_id"]] += 1
@@ -194,7 +272,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         ref_by_run: dict[str, list[float]] = defaultdict(list)
         loc_by_run: dict[str, str] = {}
         for r in rows:
-            if r["passed"] == "True":
+            if r["passed"] == "True" and r["reference_score"] not in ("", None):
                 ref_by_run[r["trajectory_id"]].append(float(r["reference_score"]))
                 loc_by_run[r["trajectory_id"]] = r["location_score"]
         located = [float(v) for v in loc_by_run.values() if v not in ("", None)]
@@ -222,6 +300,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         "draws": len(seed_quality),
         "ideal": shares["ideal"],
         "lucky": shares["lucky"],
+        **({"different_route": shares["different_route"]} if different_route else {}),
         "clean_pass": round(avg["clean_pass"], 1),
         "clean_ci95": round(clean_ci, 1),
         "unlucky_fail": shares["unlucky_fail"] if unlucky_fail else None,
@@ -245,6 +324,8 @@ def collect_entries(version: dict | None = None, submissions_dir: Path = SUBMISS
     if version is None:
         versions = load_versions()
         version = next(v for v in versions["versions"] if v["id"] == versions["current"])
+    if version.get("board") == "v2":
+        raise SystemExit("version 2's entries come from v2/build_v2.py (collect_entries there)")
     annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
     models = json.loads(MODELS.read_text(encoding="utf-8"))
     th = version["thresholds"]
@@ -336,11 +417,20 @@ def page_name(version_id: str, current: bool) -> str:
     return "leaderboard.html" if current else f"leaderboard-{version_id}.html"
 
 
+def nav_items(v: dict, current_id: str) -> list[dict]:
+    """A version's entries in the versions side panel (version 2 has two pages: its board and its 47-task view)."""
+    current = v["id"] == current_id
+    if v.get("board") == "v2":
+        from v2 import build_v2
+        return build_v2.v2_nav(page_name(v["id"], current), current)
+    return [{"id": v["id"], "label": v["label"], "current": current, "url": page_name(v["id"], current)}]
+
+
 def main() -> None:
     versions = load_versions()
     ordered = versions["versions"]   # newest first
-    nav = [{"id": v["id"], "label": v["label"], "current": v["id"] == versions["current"],
-            "url": page_name(v["id"], v["id"] == versions["current"])} for v in ordered]
+    current_id = versions["current"]
+    nav = [item for v in ordered for item in nav_items(v, current_id)]
     common = {
         "benchmark": "AgentLens-Bench (47 SWE-bench Verified tasks)",
         "nav": nav,
@@ -351,19 +441,23 @@ def main() -> None:
         "reference": reference_info(),
     }
 
-    template = PAGE.read_text(encoding="utf-8")
+    template = TEMPLATE.read_text(encoding="utf-8")
     pattern = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
     if not pattern.search(template):
-        raise SystemExit(f"Data block not found in {PAGE}")
+        raise SystemExit(f"Data block not found in {TEMPLATE}")
     title = re.compile(r"<title>.*?</title>", re.S)
 
     written = []
     for i, v in enumerate(ordered):
-        current = v["id"] == versions["current"]
+        current = v["id"] == current_id
+        if v.get("board") == "v2":
+            from v2 import build_v2
+            written += build_v2.build_pages(OUT, nav, page_name(v["id"], current))
+            continue
         data = {
             **common,
             "view": {"id": v["id"], "label": v["label"], "current": current,
-                     "current_url": page_name(versions["current"], True)},
+                     "current_url": page_name(current_id, True)},
             "thresholds": v["thresholds"],
             "method": v["method"],
             "score_label": v.get("score_label", "Quality"),
@@ -378,21 +472,21 @@ def main() -> None:
         payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         page = pattern.sub(lambda m: m.group(1) + payload + m.group(3), template, count=1)
         page = title.sub(f"<title>AgentLens Leaderboard{'' if current else ' · ' + v['label']}</title>", page, count=1)
-        out = PAGE.parent / page_name(v["id"], current)
+        out = OUT / page_name(v["id"], current)
         out.write_text(page, encoding="utf-8")
-        written.append(f"{out.relative_to(ROOT)} ({v['id']}, {len(data['entries'])} entries)")
+        written.append(f"{out.relative_to(OUT)} ({v['id']}, {len(data['entries'])} entries)")
 
-    # The explainer page shows the current version's tier cutoffs and reference models
-    if SCORING_PAGE.exists():
-        cur = next(v for v in ordered if v["id"] == versions["current"])
+    # The explainer page shows the current version's tier cutoffs and reference models (version 2 writes its own)
+    cur = next(v for v in ordered if v["id"] == current_id)
+    if cur.get("board") != "v2":
         info = {"label": cur["label"], "thresholds": cur["thresholds"], "models": [m["name"] for m in common["reference"]["pool"]]}
         block = re.compile(r'(<script id="scoring-data" type="application/json">)(.*?)(</script>)', re.S)
-        text = SCORING_PAGE.read_text(encoding="utf-8")
+        text = SCORING_TEMPLATE.read_text(encoding="utf-8")
         if not block.search(text):
-            raise SystemExit(f"Data block not found in {SCORING_PAGE}")
+            raise SystemExit(f"Data block not found in {SCORING_TEMPLATE}")
         payload = json.dumps(info, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         SCORING_PAGE.write_text(block.sub(lambda m: m.group(1) + payload + m.group(3), text, count=1), encoding="utf-8")
-        written.append(f"{SCORING_PAGE.relative_to(ROOT)} ({cur['id']})")
+        written.append(f"{SCORING_PAGE.relative_to(OUT)} ({cur['id']})")
     print("Wrote " + ", ".join(written))
 
 

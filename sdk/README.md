@@ -198,6 +198,11 @@ Conventions:
 - **Skipped tools** are not steps. Count them in `metadata["skipped_tools"]`.
 - **Patches** in the `*** Begin Patch` or unified-diff format can be split with
   `adapters.patches.parse_patch`.
+- **SWE-bench containers.** `adapters.conventions` has the `/testbed` path and the conda setup
+  pattern that readers use to make commands from different harnesses compare.
+
+`src/swe_trace_sdk/adapters/README.md` lists the files of the adapter package and the steps for
+adding a built-in reader.
 
 ## Modules
 

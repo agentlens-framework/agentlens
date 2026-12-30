@@ -151,6 +151,17 @@ class TrajectoryAdapter:
 # Registry
 # ---------------------------------------------------------------------------
 
+# The built-in adapters, one module each in this package, in detection order: the JSON-object formats
+# with a distinguishing key first, then OpenHands (a JSON array), then Copilot (JSON lines). To add a
+# harness to the SDK itself, add its module here; a separate package uses the entry-point group instead.
+BUILTIN_MODULES: Tuple[Tuple[str, str], ...] = (
+    ("saved", "SavedTraceAdapter"),
+    ("atif", "ATIFAdapter"),
+    ("chatlog", "ChatlogAdapter"),
+    ("openhands", "OpenHandsAdapter"),
+    ("copilot", "CopilotAdapter"),
+)
+
 _REGISTRY: Dict[str, TrajectoryAdapter] = {}
 _LOADED = False
 
@@ -184,13 +195,13 @@ def _ensure_loaded() -> None:
     if _LOADED:
         return
     _LOADED = True
-    from .builtin import builtin_adapters
-    from .copilot import CopilotAdapter
+    import importlib
 
     # Built-ins go first, in a fixed order, whatever was registered or imported before.
     earlier = dict(_REGISTRY)
     _REGISTRY.clear()
-    for adapter in builtin_adapters() + [CopilotAdapter()]:
+    for module, cls in BUILTIN_MODULES:
+        adapter = getattr(importlib.import_module(f"{__package__}.{module}"), cls)()
         _REGISTRY[adapter.name] = adapter
     for name, adapter in earlier.items():
         if name in _REGISTRY:

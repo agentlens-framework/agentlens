@@ -7,11 +7,19 @@
 'copilot'
 >>> t = trace.load("runs/task-1/events.jsonl", format="auto")
 
-To support a new harness, subclass :class:`TrajectoryAdapter` and register it, either with
-:func:`register` or through the ``swe_trace_sdk.adapters`` entry-point group of your own
-package. The rest of the SDK works on the resulting traces and needs no change. See
-``builder.build_trace`` for turning canonical log entries into a trace, and the SDK README
-for the canonical tool names and argument keys an adapter should produce.
+Layout of this package:
+
+- ``base``: the :class:`TrajectoryAdapter` contract and the registry (built-ins, then entry points).
+- ``builder``: :func:`build_trace`, which turns canonical log entries into a trace.
+- ``canonical``: the state, observation and location helpers that every reader shares.
+- ``conventions``: SWE-bench container conventions (``/testbed``, conda setup) shared by readers.
+- ``patches``: parsing of unified and V4A patches into per-file edits.
+- One module per format: ``saved`` (trace JSON), ``atif``, ``chatlog``, ``openhands``, ``copilot``.
+
+To support a new harness, add a module here that subclasses :class:`TrajectoryAdapter` and list
+it in ``base.BUILTIN_MODULES``, or register it from your own package with :func:`register` or the
+``swe_trace_sdk.adapters`` entry-point group. The rest of the SDK works on the resulting traces
+and needs no change. ``README.md`` in this directory walks through adding a reader.
 """
 
 from .base import (

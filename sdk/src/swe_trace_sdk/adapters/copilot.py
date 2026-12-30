@@ -39,9 +39,13 @@ What it does with them
 * **Paths.** File paths become relative to the repository (the git root, else the working
   directory, as recorded in ``session.start``/``session.context_changed``/``session.resume``)
   with a leading ``/``, the convention of the other readers; paths outside it stay absolute.
-  As the OpenHands reader does, the repository directory inside shell commands is written as
-  ``/testbed``, so commands from different harnesses compare; the command as run is kept in
-  the entry's ``raw_data["command_verbatim"]``.
+  Other spellings of the repository count as the repository: a working directory that git
+  resolved to it (a link), and, in a SWE-bench container (repository at ``/testbed``),
+  ``/workspace/<repo>``, the path the OpenHands SWE-bench prompt names. As the OpenHands reader
+  does, the repository directory inside shell commands is written as ``/testbed`` and the conda
+  setup SWE-bench prompts ask for (``source .../conda.sh && conda activate testbed &&``) is
+  removed, so commands from different harnesses compare; the command as run is kept in the
+  entry's ``raw_data["command_verbatim"]``.
 * **Journal details.** Records marked ``checkpoint`` (replay copies written when a journal is
   rotated) are skipped, a rotated journal is read from its first archive on through
   ``session.journal_link``, events are de-duplicated by ``id``, a rewind
@@ -75,13 +79,13 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from ..models import LogEntry, Trace
 from .base import Document, TrajectoryAdapter
 from .builder import build_trace
+from .conventions import CANONICAL_WORKSPACE, CONDA_SETUP, WORKSPACE_LINK, WORKSPACE_LINK_IN_COMMAND
 from .patches import parse_patch
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["CopilotAdapter", "read_events"]
 
-CANONICAL_WORKSPACE = "/testbed"
 _MAX_TEXT = 2000
 _EVENT_NAMESPACES = (
     "session.",
@@ -264,23 +268,32 @@ def _within(path: str, root: str) -> Optional[str]:
 
 @dataclass(frozen=True)
 class _Workspace:
-    """The repository root and working directory in effect for one tool call."""
+    """The repository root and working directory in effect for one tool call.
+
+    ``links`` are other spellings of the root that the session itself shows to be links to it: a
+    working directory outside the git root that git resolved to that root.
+    """
 
     root: Optional[str] = None
     cwd: Optional[str] = None
+    links: Tuple[str, ...] = ()
 
     def _aliases(self) -> List[str]:
         """Spellings of the repository root, longest first."""
         r = _clean(self.root).rstrip("/") if self.root else ""
         if not r:
             return []
-        out = {r}
+        out = {r} | {_clean(x).rstrip("/") for x in self.links if x and _clean(x).rstrip("/")}
         # macOS: /tmp and /var are links into /private; a model may use either spelling.
-        if r.startswith(("/private/tmp/", "/private/var/")):
-            out.add(r[len("/private") :])
-        elif r.startswith(("/tmp/", "/var/")):
-            out.add("/private" + r)
+        for x in list(out):
+            if x.startswith(("/private/tmp/", "/private/var/")):
+                out.add(x[len("/private") :])
+            elif x.startswith(("/tmp/", "/var/")):
+                out.add("/private" + x)
         return sorted(out, key=len, reverse=True)
+
+    def _swebench(self) -> bool:
+        return bool(self.root) and _clean(self.root).rstrip("/") == CANONICAL_WORKSPACE
 
     def rel(self, path: Any) -> Any:
         """``path`` relative to the repository, with a leading '/'; absolute if outside it."""
@@ -299,6 +312,10 @@ class _Workspace:
                 return rest if rest == ".." or rest.startswith("../") else "/" + rest.lstrip("/")
             p = posixpath.join(_clean(base), p)
         p = _clean(p)
+        if self._swebench():
+            m = WORKSPACE_LINK.match(p)
+            if m:
+                p = CANONICAL_WORKSPACE + p[m.end() :]
         for r in self._aliases():
             below = _within(p, r)
             if below is not None:
@@ -306,13 +323,18 @@ class _Workspace:
         return p
 
     def command(self, cmd: Any) -> Any:
-        """``cmd`` with the repository directory written as /testbed.
+        """``cmd`` with the repository directory written as /testbed, and conda setup removed.
 
         Only a whole path component is replaced: the root must not continue a longer path on the
-        left (``/srv/repo`` is not ``/repo``) or on the right (``/repo2`` is not ``/repo``).
+        left (``/srv/repo`` is not ``/repo``) or on the right (``/repo2`` is not ``/repo``). The
+        environment setup SWE-bench prompts ask for (``source .../conda.sh && conda activate testbed
+        &&``) is removed, as the OpenHands reader does, so a step is labelled by what it runs.
         """
         if not isinstance(cmd, str):
             return cmd
+        cmd = CONDA_SETUP.sub("", cmd)
+        if self._swebench():
+            cmd = WORKSPACE_LINK_IN_COMMAND.sub(CANONICAL_WORKSPACE, cmd)
         for r in self._aliases():
             if r == CANONICAL_WORKSPACE:
                 continue
@@ -331,7 +353,11 @@ def _context_root(ctx: Dict[str, Any], previous: _Workspace) -> _Workspace:
         # context may follow in a second event); otherwise the directory is the root.
         old = previous.root
         root = old if old and cwd and _within(_clean(cwd), _clean(old)) is not None else cwd
-    return _Workspace(root=_clean(root) if root else None, cwd=_clean(cwd) if cwd else None)
+    links = previous.links if root and previous.root and _clean(root) == _clean(previous.root) else ()
+    if isinstance(ctx.get("gitRoot"), str) and cwd and _within(_clean(cwd), _clean(root)) is None:
+        # git found this repository from a directory outside it: that directory links into it.
+        links = tuple(dict.fromkeys(links + (_clean(cwd),)))
+    return _Workspace(root=_clean(root) if root else None, cwd=_clean(cwd) if cwd else None, links=links)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -492,8 +518,13 @@ def _search(call: _Call, a: Dict[str, Any], tool: str) -> List[_Step]:
     args: Dict[str, Any] = {"query": _first(a, "pattern", "query", "q") or ""}
     if a.get("glob"):
         args["includePattern"] = a["glob"]
+    paths = _first(a, "paths", "path")  # a list, or one path as a string
     paths = (
-        a.get("paths") if isinstance(a.get("paths"), list) else ([a["path"]] if isinstance(a.get("path"), str) else [])
+        [paths]
+        if isinstance(paths, str)
+        else [p for p in paths if isinstance(p, str)]
+        if isinstance(paths, list)
+        else []
     )
     if paths:
         args["searchPaths"] = [call.ws.rel(p) for p in paths]
