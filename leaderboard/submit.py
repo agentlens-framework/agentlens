@@ -47,6 +47,14 @@ Other commands, for doing one step at a time:
   prepare   score, package and upload into a submission folder
   open-pr   open the pull request for a submission folder (needs gh)
 
+Leaderboard version: every command takes --leaderboard (default: the current version). With
+--leaderboard v2 it works on AgentLens-Bench v2: its 100 tasks, its references and scoring rule, and the
+harness as part of the entry (model x harness). Scoring v2 needs the v2 reference pack:
+
+    python leaderboard/v2/reference_pack.py fetch
+    python leaderboard/submit.py import exports/ --leaderboard v2
+    python leaderboard/submit.py publish --leaderboard v2 --name "My Agent" --upload hf:my-name/agentlens-runs
+
 Requires the SDK (pip install ./sdk), Docker or a Modal account for the
 SWE-bench harness, and gh for the pull request.
 
@@ -84,6 +92,7 @@ from common import run, sha256_file
 from harnesses import openhands as oh
 
 RUNS_PER_TASK = 5   # runs (attempts) of every task that a submission must have
+BOARD = sc.CURRENT  # the leaderboard version the commands work on (--leaderboard)
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 UPSTREAM = "agentlens-framework/agentlens"
 
@@ -121,17 +130,20 @@ class CheckResult:
 
 
 def all_tasks() -> list[str]:
-    return bench.tasks()
+    return sc.board_tasks(BOARD) if BOARD == "v2" else bench.tasks()
 
 
 _BENCH_HASHES: set[str] | None = None
 
 
 def bench_hashes() -> set[str]:
-    """SHA-256 of every AgentLens-Bench trajectory file (to reject copies of the references)."""
+    """SHA-256 of every reference trajectory file (to reject copies of the references): the AgentLens-Bench runs
+    and, for v2, the version 2 reference runs."""
     global _BENCH_HASHES
     if _BENCH_HASHES is None:
         _BENCH_HASHES = {sha256_file(p) for p in (protocol.ROOT / "agentlens-bench" / "trajectories").rglob("*.json")}
+    if BOARD == "v2":
+        return _BENCH_HASHES | {d["sha256"] for d in sc.load_references("v2")["donors"].values()}
     return _BENCH_HASHES
 
 
@@ -292,7 +304,7 @@ def run_openhands(root: Path, llm_config: Path, attempts: int, workspace: str = 
 
 
 def runs_fingerprint(runs: list[dict]) -> str:
-    h = hashlib.sha256(f"{protocol.VERSION}|{sc.CURRENT}|{sc.SCORING_RULE}".encode())
+    h = hashlib.sha256(f"{protocol.VERSION}|{BOARD}|{sc.SCORING_RULE}".encode())
     for r in runs:
         h.update(f"{r['task_id']}|{sha256_file(Path(r['trajectory']))}|{r['resolved']}\n".encode())
     return h.hexdigest()
@@ -307,7 +319,7 @@ def score_cached(runs: list[dict], fmt: str, cache_dir: Path | None) -> list[dic
             with rows.open(newline="", encoding="utf-8") as f:
                 return list(csv.DictReader(f))
     print(f"Scoring {len(runs)} runs with AgentLens ...")
-    scored = sc.score_runs(runs, fmt, sc.load_references())
+    scored = sc.score_runs(runs, fmt, sc.load_references(BOARD), version=BOARD)
     if cache_dir is not None:
         sc.write_scores(cache_dir / "agentlens-scores.csv", scored)
         (cache_dir / "agentlens-scores.json").write_text(json.dumps({"fingerprint": fp, "format": fmt}) + "\n", encoding="utf-8")
@@ -552,7 +564,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     digest = build_archive(runs, archive)
     print(f"Packaged {len(runs)} {fmt} trajectories -> {archive} (sha256 {digest[:12]}...)")
 
-    refs = sc.load_references()
+    refs = sc.load_references(BOARD)
     rows = score_cached(runs, fmt, args.runs if args.runs.is_dir() else None)
     url = args.trajectories_url
     if args.upload:
@@ -562,13 +574,13 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     sc.write_scores(args.out / "scores.csv", rows)
     args.format, args.trajectories_url = fmt, url
-    meta = {**sc.base_metadata(args, refs), "trajectories_sha256": digest,
+    meta = {**sc.base_metadata(args, refs, BOARD), "trajectories_sha256": digest,
             "evaluation_logs_url": args.logs_url, "runs": len(runs)}
     if run_info:
         meta["run"] = run_info
     (args.out / "metadata.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
-    s = sc.summarize(rows)
+    s = sc.summarize(rows, BOARD)
     print(f"\n{args.name}: {s['runs']} runs on {s['tasks']} tasks · {summary_text(s)}")
     print(f"Wrote {args.out}/metadata.json and {args.out}/scores.csv\n")
     if getattr(args, "publishing", False):
@@ -630,8 +642,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not res.ok:
         return 1
     rows = score_cached(runs, runs[0]["format"], args.runs)
-    s = sc.summarize(rows)
-    label = next(v["label"] for v in sc.VERSIONS["versions"] if v["id"] == sc.CURRENT)
+    s = sc.summarize(rows, BOARD)
+    label = sc.board(BOARD)["label"]
     print(f"\nAgentLens leaderboard, {label} · {s['runs']} runs on {s['tasks']} tasks · {summary_text(s)}")
     if subset:
         print(f"\nSmoke test on {len(subset)} task(s): everything works end to end. This is not a submission; "
@@ -669,7 +681,7 @@ def cmd_import(args: argparse.Namespace) -> int:
     print_result(check)
     if not check.ok:
         return 1
-    s = sc.summarize(score_cached(runs, runs[0]["format"], args.runs))
+    s = sc.summarize(score_cached(runs, runs[0]["format"], args.runs), BOARD)
     print(f"\n{res.model} in {res.harness}: {s['runs']} runs on {s['tasks']} tasks · {summary_text(s)}")
     if subset:
         print(f"\nSmoke test on {len(subset)} task(s): the import works end to end. This is not a submission.")
@@ -802,10 +814,13 @@ def cmd_open_pr(args: argparse.Namespace) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    board = argparse.ArgumentParser(add_help=False)
+    board.add_argument("--leaderboard", choices=sc.BOARDS, default=sc.CURRENT,
+                       help=f"leaderboard version (default: {sc.CURRENT}; v2: AgentLens-Bench v2)")
     sub = ap.add_subparsers(dest="command", required=True)
-    sub.add_parser("tasks", help="print the task ids")
+    sub.add_parser("tasks", parents=[board], help="print the task ids")
     fmt_help = "trajectory format (default: detected from the files)"
-    c = sub.add_parser("check", help="validate your runs")
+    c = sub.add_parser("check", parents=[board], help="validate your runs")
     c.add_argument("runs", type=Path, help="runs folder or CSV")
     c.add_argument("--format", default="auto", choices=("auto",) + sc.FORMATS, help=fmt_help)
     def submission_args(p: argparse.ArgumentParser, out_required: bool, runs_option: bool = False) -> None:
@@ -829,7 +844,7 @@ def main() -> None:
         p.add_argument("--workers", type=int, default=4, help="parallel evaluations (at most 75%% of CPU cores)")
         p.add_argument("--modal", action="store_true", help="evaluate in the cloud with Modal instead of local Docker")
 
-    r = sub.add_parser("run", help="run your agent, evaluate with SWE-bench Verified, score with AgentLens")
+    r = sub.add_parser("run", parents=[board], help="run your agent, evaluate with SWE-bench Verified, score with AgentLens")
     r.add_argument("--runs", type=Path, default=Path("runs"), help="runs folder (default: runs)")
     r.add_argument("--tasks", help="smoke test: comma-separated task ids, or N for the first N tasks (not a submission)")
     r.add_argument("--attempts", type=int, default=RUNS_PER_TASK,
@@ -844,30 +859,32 @@ def main() -> None:
                    help="import OpenHands output.jsonl files you already have, one per attempt")
     eval_args(r)
     r.add_argument("cmd", nargs=argparse.REMAINDER, help="-- followed by the command that runs your agent on one task")
-    pub = sub.add_parser("publish", help="upload the runs and open the pull request")
+    pub = sub.add_parser("publish", parents=[board], help="upload the runs and open the pull request")
     submission_args(pub, out_required=False, runs_option=True)
     pub.add_argument("--yes", action="store_true", help="open the pull request without asking")
     pub.add_argument("--repo", default=UPSTREAM, help=f"repository to open the pull request on (default: {UPSTREAM}; e.g. your fork, to test)")
-    im = sub.add_parser("import", help="import runs you already have (evaluation platform exports), check and score them")
+    im = sub.add_parser("import", parents=[board], help="import runs you already have (evaluation platform exports), check and score them")
     im.add_argument("exports", type=Path, nargs="+", help="export zips or folders, or a folder that holds them")
     im.add_argument("--runs", type=Path, default=Path("runs"), help="where to write the runs (default: runs; must be empty)")
     im.add_argument("--model", help="import only this model's runs")
     im.add_argument("--harness", help="import only this harness's runs (e.g. openhands, github)")
     im.add_argument("--tasks", help="smoke test: comma-separated task ids, or N for the first N tasks (not a submission)")
     eval_args(im)
-    st = sub.add_parser("start", help="guided submission: import your logs or run your agent, then publish")
+    st = sub.add_parser("start", parents=[board], help="guided submission: import your logs or run your agent, then publish")
     st.add_argument("--jobs", type=int, default=1, help="agent runs in parallel, if you run your agent")
     eval_args(st)
-    e = sub.add_parser("evaluate", help="run the SWE-bench Verified harness on each attempt")
+    e = sub.add_parser("evaluate", parents=[board], help="run the SWE-bench Verified harness on each attempt")
     e.add_argument("runs", type=Path, help="runs folder")
     eval_args(e)
-    p = sub.add_parser("prepare", help="check, score, package and optionally upload")
+    p = sub.add_parser("prepare", parents=[board], help="check, score, package and optionally upload")
     submission_args(p, out_required=True)
-    o = sub.add_parser("open-pr", help="open the pull request for a prepared submission (needs gh)")
+    o = sub.add_parser("open-pr", parents=[board], help="open the pull request for a prepared submission (needs gh)")
     o.add_argument("folder", type=Path)
     o.add_argument("--dry-run", action="store_true", help="print the commands without running them")
     o.add_argument("--repo", default=UPSTREAM, help=f"repository to open the pull request on (default: {UPSTREAM}; e.g. your fork, to test)")
     args = ap.parse_args()
+    global BOARD
+    BOARD = args.leaderboard
     handlers = {"tasks": cmd_tasks, "check": cmd_check, "prepare": cmd_prepare, "open-pr": cmd_open_pr,
                 "evaluate": cmd_evaluate, "publish": cmd_publish, "run": cmd_run, "import": cmd_import,
                 "start": cmd_start}

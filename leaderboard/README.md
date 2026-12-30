@@ -189,6 +189,27 @@ python leaderboard/submit.py publish \
 python leaderboard/verify_submission.py verify leaderboard/submissions/my-agent --archive my-agent-trajectories.tar.gz
 ```
 
+### Version 2
+
+AgentLens-Bench v2 has 100 SWE-bench Verified tasks, and each entry is a model in a harness. Every command takes
+`--leaderboard v2`; the steps are the same as above:
+
+```bash
+python leaderboard/v2/reference_pack.py fetch                  # the version 2 reference runs, checked by SHA-256
+python leaderboard/submit.py run --leaderboard v2 --openhands --llm-config llm.json --attempts 5 --jobs 4
+python leaderboard/submit.py import exports/ --leaderboard v2  # or import runs you already have
+python leaderboard/submit.py publish --leaderboard v2 --name "My Agent" --upload hf:your-name/agentlens-runs
+```
+
+- **Tasks:** `python leaderboard/submit.py tasks --leaderboard v2` prints the 100 task ids; every task needs 5 runs.
+- **Harness:** `metadata.json` records it (`harness`: `openhands`, `copilot-cli`, or your harness's name), and the
+  board lists your entry under it. OpenHands runs keep the reference runs' step budget of 100.
+- **Scoring:** each run is scored against the board models' version 2 reference sets (each drawn without one
+  model's runs, from every model and both harnesses), as the entries on the board are, under five draws. Each run gets
+  one tier from its quality score averaged over the draws ([`v2/README.md`](v2/README.md)).
+- **CI** checks and scores a submission for the version its `metadata.json` names, and also rejects runs that copy a
+  version 2 reference run.
+
 ## How scores are computed
 
 Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five passing runs of that task.

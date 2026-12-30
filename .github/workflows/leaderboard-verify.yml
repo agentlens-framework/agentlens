@@ -7,6 +7,7 @@ name: Verify leaderboard submission
 #   evaluate  one job per task: runs the official SWE-bench Verified harness on every patch of that task.
 #   verify    checks the runs (patches against trajectories, one model, no copies), requires every submitted
 #             pass/fail to equal CI's own result, re-scores everything and writes the report and the verdict.
+#             A v2 submission (metadata.json: leaderboard_version v2) is scored against the v2 reference pack.
 # No job has write access or secrets.
 
 on:
@@ -179,6 +180,13 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --quiet ./sdk
+
+      - name: Fetch the v2 reference pack (v2 submissions)
+        run: |
+          # the pack's URL and SHA-256 come from references/v2.json on the base branch, not from the pull request
+          if python -c "import json, sys; sys.exit(json.load(open('ci-work/submission/metadata.json')).get('leaderboard_version') != 'v2')"; then
+            .venv/bin/python leaderboard/v2/reference_pack.py fetch
+          fi
 
       - name: Verify
         env:

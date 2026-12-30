@@ -62,10 +62,15 @@ def _mentioned(states: list[dict]) -> str:
     return "\n".join(parts)
 
 
+# build outputs a run's commands generate (a package build copies the sources into build/lib*/), not source edits
+GENERATED = re.compile(r"^build/lib[^/]*/|(^|/)[^/]+\.egg-info/")
+
+
 def patch_agreement(patch: str, states: list[dict], task: str | None) -> tuple[list[str], list[str]]:
-    """(errors, warnings) for one run: source files in the patch that the trajectory never edited."""
+    """(errors, warnings) for one run: source files in the patch that the trajectory never edited (build outputs,
+    GENERATED, are not source files)."""
     errors, warnings = [], []
-    files = [f for f in patch_files(patch) if edits.is_source(f) and not edits.is_test(f)]
+    files = [f for f in patch_files(patch) if edits.is_source(f) and not edits.is_test(f) and not GENERATED.search(f)]
     if not files:
         return errors, warnings
     if not states:
@@ -96,20 +101,26 @@ def step_signature(states: list[dict]) -> tuple[int, str]:
 
 @lru_cache(maxsize=None)
 def reference_signatures(task: str) -> dict[str, str]:
-    """Step-sequence hash -> reference run id, for the task's AgentLens-Bench runs (long enough to compare)."""
+    """Step-sequence hash -> reference run id, for the task's AgentLens-Bench runs and, when the v2 reference pack is
+    present, its version 2 reference runs (those long enough to compare)."""
     import scoring
     from swe_trace_sdk import trace as trace_api
 
     out = {}
     folder = protocol.ROOT / "agentlens-bench" / "trajectories" / task
-    for path in sorted(folder.glob("*.json")):
+    paths = sorted(folder.glob("*.json"))
+    from v2 import board as v2_board   # the v2 reference runs, when the reference pack is present
+    pack = v2_board.pack_dir() / "traces"
+    if pack.is_dir():
+        paths += sorted(pack.glob(f"*/*/*/{task}.json"))
+    for path in paths:
         try:
             states = scoring.trace_states(trace_api.load(str(path), format="trace"))
         except Exception:  # noqa: BLE001 - a reference that cannot be read cannot be copied either
             continue
         n, sig = step_signature(states)
         if n >= MIN_COPY_STEPS:
-            out[sig] = path.stem
+            out[sig] = path.stem if path.parent == folder else path.relative_to(pack).with_suffix("").as_posix()
     return out
 
 

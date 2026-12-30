@@ -44,6 +44,7 @@ def rescore(sub: Path, version: str, archives: Path | None, max_mb: int, workers
             raise SystemExit(f"{sub.name}: the archive's SHA-256 is {got}, metadata.json says {meta['trajectories_sha256']}")
         vs.safe_extract(local, tmp / "x", max_mb << 20)
         root = (tmp / "x").resolve()
+        submit.BOARD = version   # the checks use that version's tasks (v2: all 100 tasks)
         res, runs = submit.check_runs(root / "runs.csv", meta["format"], require_patches=True)
         if not res.ok:
             raise SystemExit(f"{sub.name}: the archive's runs do not pass the checks: " + "; ".join(res.errors[:5]))
@@ -51,7 +52,7 @@ def rescore(sub: Path, version: str, archives: Path | None, max_mb: int, workers
         if outside:
             raise SystemExit(f"{sub.name}: runs.csv names files outside the archive, e.g. {outside[0]}")
         runs = sc.read_runs(root / "runs.csv")
-        rows = sc.score_runs(runs, meta["format"], version=version, workers=workers,
+        rows = sc.score_runs(runs, meta["format"], sc.load_references(version), version=version, workers=workers,
                              log=lambda m: print(f"{sub.name}: {m}"))
     out = scores_file(sub, version)
     sc.write_scores(out, rows)
@@ -60,13 +61,13 @@ def rescore(sub: Path, version: str, archives: Path | None, max_mb: int, workers
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--version", required=True, help="leaderboard version to score under (see versions.json)")
+    ap.add_argument("--version", required=True, help="leaderboard version to score under (see versions.json, or v2)")
     ap.add_argument("--archives", type=Path, help="folder of already downloaded archives (named as in the URL)")
     ap.add_argument("--only", nargs="+", help="submission folder names (default: all)")
     ap.add_argument("--workers", type=int, help="parallel scoring processes (default: one per CPU)")
     ap.add_argument("--max-mb", type=int, default=2048)
     args = ap.parse_args()
-    if args.version not in {v["id"] for v in sc.VERSIONS["versions"]}:
+    if args.version not in {v["id"] for v in sc.VERSIONS["versions"]} | set(sc.BOARDS):
         raise SystemExit(f"unknown version {args.version!r}; see leaderboard/versions.json")
     subs = sorted(p for p in SUBMISSIONS.iterdir() if (p / "metadata.json").is_file()
                   and (not args.only or p.name in args.only))

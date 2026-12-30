@@ -21,6 +21,10 @@
 Scoring is deterministic, so an honest submission always reproduces exactly. Pass/fail is
 not taken on trust: CI evaluates every patch itself.
 
+A submission is checked and scored for the leaderboard version its metadata.json names
+(leaderboard_version): the current version, or v2 (AgentLens-Bench v2, which needs the v2 reference
+pack: python leaderboard/v2/reference_pack.py fetch).
+
 Usage (requires the SDK: pip install ./sdk):
     python leaderboard/verify_submission.py select changed_files.txt
     python leaderboard/verify_submission.py verify leaderboard/submissions/my-agent --report report.md
@@ -122,12 +126,22 @@ def check_metadata(sub: Path) -> dict:
         raise Failed("trajectories_url must be an https:// link")
     if not SHA_RE.match(str(meta["trajectories_sha256"])):
         raise Failed("trajectories_sha256 must be a lowercase hex SHA-256 (submit.py prepare writes it)")
-    if meta["reference_version"] != protocol.VERSION:
-        raise Failed(f"reference_version is {meta['reference_version']!r}; this leaderboard scores {protocol.VERSION!r}")
-    if meta.get("leaderboard_version", "v1") != sc.CURRENT:
-        raise Failed(f"leaderboard_version is {meta.get('leaderboard_version', 'v1')!r}; the current version is "
-                     f"{sc.CURRENT!r}. Prepare the submission again with the latest submit.py")
+    version = meta.get("leaderboard_version", "v1")
+    if version not in sc.BOARDS:
+        raise Failed(f"leaderboard_version is {version!r}; submissions are accepted for {' or '.join(sc.BOARDS)}. "
+                     "Prepare the submission again with the latest submit.py")
+    expected = sc.board(version)["reference_version"]
+    if meta["reference_version"] != expected:
+        raise Failed(f"reference_version is {meta['reference_version']!r}; leaderboard {version} scores {expected!r}")
+    if version == "v2" and not str(meta.get("harness", "")).strip():
+        raise Failed("metadata.json is missing \"harness\" (a v2 entry is a model in a harness; submit.py writes it)")
     return meta
+
+
+def use_board(meta: dict) -> str:
+    """Make submit.py's checks use the submission's leaderboard version; returns it."""
+    submit.BOARD = meta.get("leaderboard_version", "v1")
+    return submit.BOARD
 
 
 def download(url: str, dest: Path, max_bytes: int) -> None:
@@ -239,6 +253,7 @@ def verify_one(sub: Path, archive: Path | None, max_mb: int, log=print, tasks: s
         try:
             meta = step("metadata.json is complete", lambda: check_metadata(sub))
             rep["meta"] = meta
+            version = use_board(meta)
             local = archive or tmp / "trajectories.tar.gz"
             if archive is None:
                 step("trajectories archive downloads", lambda: download(meta["trajectories_url"], local, max_bytes))
@@ -282,17 +297,20 @@ def verify_one(sub: Path, archive: Path | None, max_mb: int, log=print, tasks: s
             if evaluated is not None:
                 step("pass/fail matches CI's own SWE-bench evaluation of every patch",
                      lambda: compare_evaluation(runs, evaluated))
-            rows = sc.score_runs(runs, meta["format"], log=log)
+            rows = sc.score_runs(runs, meta["format"], sc.load_references(version), log=log, version=version)
             step("re-scored results match scores.csv", lambda: compare_scores(sub / "scores.csv", rows))
-            rep["summary"] = sc.summarize(rows)
+            rep["summary"] = sc.summarize(rows, version)
             rep["ok"] = True
         except Failed:
             return rep
 
     try:
-        import build
-
-        entries = build.collect_entries()
+        if meta.get("leaderboard_version") == "v2":
+            from v2 import build_v2
+            entries = build_v2.collect_entries()
+        else:
+            import build
+            entries = build.collect_entries()
         me = next(e for e in entries if e["id"] == f"sub-{sub.name}")
         rep["rank"] = {"rank": me["rank"], "clean_pass": me["clean_pass_rank"], "quality": me["quality_rank"],
                        "pass": me["pass_rank"], "of": len(entries), "ideal": me["ideal"], "lucky": me["lucky"]}
@@ -317,6 +335,7 @@ def fetch_and_extract(sub: Path, dest: Path, archive: Path | None, max_mb: int) 
 def plan(sub: Path, out: Path, archive: Path | None, max_mb: int) -> list[str]:
     """Extract the archive into out/archive and return the tasks it has runs of (for CI's evaluation jobs)."""
     meta = fetch_and_extract(sub, out / "archive", archive, max_mb)
+    use_board(meta)
     runs_csv = out / "archive" / "runs.csv"
     if not runs_csv.is_file():
         raise Failed("archive has no runs.csv at its top level")

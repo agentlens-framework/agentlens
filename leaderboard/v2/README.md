@@ -93,3 +93,22 @@ page and stops if the evidence no longer supports a statement it makes.
 
 The harness section compares the harnesses on equal terms: each model that ran in both, on the tasks it ran in both,
 with version 2 runs only, with 95% intervals over tasks.
+
+## Submissions
+
+`submit.py`, `score_submission.py`, `verify_submission.py` and `rescore_submissions.py` take `--leaderboard v2` (or read
+it from a submission's `metadata.json`). `board.py` says what that means: the 100 tasks, `references/v2.json`, the v2
+scoring rule, the cutoffs and the table rules (one tier per run, Different route).
+
+| Step | Script |
+|---|---|
+| Publish the references and build the reference pack (maintainers) | `reference_pack.py publish <data> --archive` |
+| Get the reference pack (submitters, CI) | `reference_pack.py fetch` |
+| Check the pack | `reference_pack.py check` |
+
+A submitted run is scored against each board model's reference set (drawn without that model's runs), as the entries on
+the board are, under the five draws; its rows are labelled `<seed>/<model>`. On a task that no model passes there is no
+reference: the run is not scored, and counts as a pass or a fail. The harness is part of the entry (`metadata.json`:
+`harness`), and `build_v2.py` lists version 2 submissions on the 100-task table. The pack (the version 2 reference runs'
+traces) is checked by SHA-256 against `references/v2.json`, and CI rejects runs that copy a reference run.
+

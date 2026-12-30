@@ -20,6 +20,7 @@ Usage (standard library only):
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import random
 import re
@@ -36,7 +37,28 @@ import protocol  # noqa: E402
 
 from v2 import evaluate_v2, explainer, pool, references  # noqa: E402
 
+SUBMISSIONS = HERE.parent / "submissions"
+
 HARNESS_NAMES = {"openhands": "OpenHands", "copilot-cli": "GitHub Copilot CLI"}
+SUBMIT_SECTION = """  <section class="narrow" id="submit">
+    <h2>Submit your agent</h2>
+    <ol class="steps">
+      <li><div><span><strong>Get the benchmark and its references.</strong> The reference pack holds the version 2 reference runs your runs are scored against.</span>
+<pre><code>git clone https://github.com/agentlens-framework/agentlens
+cd agentlens &amp;&amp; pip install ./sdk
+python leaderboard/v2/reference_pack.py fetch</code></pre></div></li>
+      <li><div><span><strong>Run and score.</strong> Your entry is your model in your harness. Run it 5 times on each of the 100 tasks; <code>submit.py</code> evaluates the patches with the SWE-bench Verified harness and scores the runs with AgentLens. With OpenHands, give it your model's LLM config (it uses the reference runs' step budget of 100):</span>
+<pre><code>echo '{"model": "anthropic/claude-sonnet-4-5", "api_key": "sk-..."}' &gt; llm.json
+python leaderboard/submit.py run --leaderboard v2 --openhands --llm-config llm.json --attempts 5 --jobs 4</code></pre>
+<span>With any other harness, such as GitHub Copilot CLI or your own agent, give <code>run</code> the command that runs it on one task, or import the exports of an evaluation platform:</span>
+<pre><code>python leaderboard/submit.py run --leaderboard v2 --attempts 5 -- python my_agent.py --instance {task_id} --out {output_dir}
+python leaderboard/submit.py import exports/ --leaderboard v2</code></pre></div></li>
+      <li><div><span><strong>Publish.</strong> This uploads your runs and opens the pull request. CI evaluates every patch itself, re-scores the runs and comments with your rank; after a maintainer merges, your agent appears on this page, in its harness.</span>
+<pre><code>python leaderboard/submit.py publish --leaderboard v2 \\
+  --name "My Agent" --model "my-model" --upload hf:your-name/agentlens-runs</code></pre></div></li>
+    </ol>
+    <p class="center"><a id="guide-link" href="#">Full submission guide</a></p>
+  </section>"""
 HARNESS_SHORT = {"openhands": "OpenHands", "copilot-cli": "Copilot CLI"}
 BOOT = 2000  # task resamples for the intervals of the harness gaps
 NEW_MODELS = {
@@ -78,6 +100,11 @@ def entries_for(rows: list[dict], th: dict, tasks: list[str], key, meta_of, anno
                                    "fallback": r["fallback"]})
     entries = [build.build_entry(k, g, meta_of(k), annotations, th, True, tasks, different_route=True, run_tiers=True)
                for k, g in groups.items()]
+    return rank_entries(entries)
+
+
+def rank_entries(entries: list[dict]) -> list[dict]:
+    """Ranks by clean pass rate (the table's order), quality and pass rate; entries sorted by rank."""
     ranks = {name: build._rank({e["id"]: e[field] for e in entries})
              for name, field in (("quality", "quality"), ("pass", "pass_rate"), ("clean", "clean_pass"))}
     for e in entries:
@@ -85,6 +112,59 @@ def entries_for(rows: list[dict], th: dict, tasks: list[str], key, meta_of, anno
         e["quality_rank"], e["pass_rank"] = ranks["quality"][e["id"]], ranks["pass"][e["id"]]
         e["clean_pass_rank"] = e["rank"] = ranks["clean"][e["id"]]
     return sorted(entries, key=lambda e: e["rank"])
+
+
+def submission_entries(th: dict, tasks: list[str], annotations: dict, submissions: Path = SUBMISSIONS) -> list[dict]:
+    """Submitted entries of version 2: folders whose metadata.json says leaderboard_version v2 (scores.csv), or
+    that were rescored under it (scores-v2.csv). The harness comes from metadata.json."""
+    import score_submission
+    out = []
+    for folder in sorted(p for p in submissions.glob("*") if (p / "metadata.json").is_file()):
+        meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+        scores = folder / "scores.csv" if meta.get("leaderboard_version") == "v2" else folder / "scores-v2.csv"
+        if not scores.is_file():
+            continue
+        with scores.open(newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        e = build.build_entry(f"sub-{folder.name}", rows, {**meta, "source": "submission"}, annotations, th, True,
+                              tasks, different_route=True, run_tiers=True)
+        e["harness"] = meta.get("harness") or score_submission.harness_id(meta.get("agent", ""))
+        out.append(e)
+    return out
+
+
+def baseline_rows(rows: list[dict], tasks: list[str]) -> list[dict]:
+    """The baseline rows of the 100-task table: model and harness pairs with version 2 runs on every task (version
+    1 runs come from the version 1 setup and do not stand in for missing version 2 runs)."""
+    cover = defaultdict(set)
+    for r in rows:
+        if r["source"] == "v2":
+            cover[(r["model"], r["harness"])].add(r["task"])
+    full = {k for k, t in cover.items() if t >= set(tasks)}
+    return [r for r in rows if r["source"] == "v2" and (r["model"], r["harness"]) in full]
+
+
+def meta_for(nm: dict):
+    def meta(key: str) -> dict:
+        model, harness = key.split("@")
+        harness = harness.replace(" (v1)", "")
+        return {**nm.get(model, {"name": model, "org": ""}), "agent": HARNESS_NAMES.get(harness, harness),
+                "source": "baseline"}
+    return meta
+
+
+def collect_entries(submissions: Path = SUBMISSIONS) -> list[dict]:
+    """The version 2 board from the repository's files alone (the scores, cutoffs and tasks, and the submissions),
+    as CI's rank preview sees it: the baseline model and harness pairs and the version 2 submissions, ranked."""
+    from v2 import board
+    rows = evaluate_v2.read(HERE.parent / "results" / "v2_scores.csv")
+    th, tasks = board.config()["thresholds"], board.tasks()
+    annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
+    base = entries_for(baseline_rows(rows, tasks), th, tasks, lambda r: f"{r['model']}@{r['harness']}",
+                       meta_for(names()), annotations)
+    for e in base:
+        e["harness"] = e["id"].split("@")[1]
+    return rank_entries(base + submission_entries(th, tasks, annotations, submissions))
 
 
 def task_shares(rows: list[dict], th: dict) -> dict[str, dict[str, float]]:
@@ -445,6 +525,9 @@ def customize(page: str, tiers_html: str) -> str:
                 "that includes the model's own runs is used")
     page = swap(page, "'<td class=\"rank\">' + e.rank + \"</td>\"", "'<td class=\"rank\">' + (e.shown_rank || e.rank) + \"</td>\"")
     page = swap(page, "  function render() {", FILTER_JS)
+    page, n = re.subn(r'  <section class="narrow" id="submit">.*?</section>', lambda m: SUBMIT_SECTION, page, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit("template changed: submit section not found")
     page = swap(page, "    var rows = data.entries.map(function (e) { e.delta = e.pass_rank - e.quality_rank; return e; });",
                 "    var rows = data.entries.filter(shown).map(function (e) { e.delta = e.pass_rank - e.quality_rank; return e; });\n"
                 "    rows.forEach(function (e) { e.shown_rank = 1 + rows.filter(function (o) { return o.rank < e.rank; }).length; });")
@@ -512,10 +595,7 @@ def main() -> None:
     all_tasks = sorted({r["task"] for r in runs.values()})
     v1_tasks = sorted(pool.v1_tasks())
 
-    def meta(key: str) -> dict:
-        model, harness = key.split("@")
-        harness = harness.replace(" (v1)", "")
-        return {**nm.get(model, {"name": model, "org": ""}), "agent": HARNESS_NAMES[harness], "source": "baseline"}
+    meta = meta_for(nm)
 
     v2_cover = defaultdict(set)
     for r in rows:
@@ -523,8 +603,8 @@ def main() -> None:
             v2_cover[(r["model"], r["harness"])].add(r["task"])
     # the 100-task table has the model and harness pairs with v2 runs on every task: v1 runs come from the version 1
     # setup and do not stand in for missing v2 runs (pairs with partial coverage are in the harness comparison)
-    full = {k for k, t in v2_cover.items() if t >= set(all_tasks)}
-    main_rows = [r for r in rows if r["source"] == "v2" and (r["model"], r["harness"]) in full]
+    main_rows = baseline_rows(rows, all_tasks)
+    full = {(r["model"], r["harness"]) for r in main_rows}
     partial = [f"{nm.get(m, {}).get('name', m)} on {HARNESS_NAMES[h]} has version 2 runs on {len(t)} of the "
                f"{len(all_tasks)} tasks, so it is in the harness comparison but not on this table."
                for (m, h), t in sorted(v2_cover.items()) if (m, h) not in full]
@@ -547,6 +627,8 @@ def main() -> None:
         for r in page_rows:
             sources[key(r)].add(r["source"])
         for e in entries:
+            if e.get("source") == "submission":
+                continue
             harness = e["id"].split("@")[1]
             e["harness"] = harness.replace(" (v1)", "")
             got = sources.get(e["id"], set())
@@ -575,6 +657,8 @@ def main() -> None:
     for p in pages.values():
         page_rows = [r for r in p["rows"] if r["task"] in set(p["tasks"])]
         p["entries"] = mark(entries_for(page_rows, th, p["tasks"], p["key"], meta, annotations), page_rows, p["key"])
+        if p["tasks"] == all_tasks:     # the 100-task table also lists the version 2 submissions
+            p["entries"] = rank_entries(p["entries"] + submission_entries(th, all_tasks, annotations))
     # the versions side panel: version 2's pages are current; earlier versions follow, newest first
     versions = build.load_versions()["versions"]
     nav = ([{"id": f, "label": p["label"], "current": True, "url": f} for f, p in pages.items()]
@@ -591,7 +675,9 @@ def main() -> None:
             "protocol": {"version": "v2", "k": references.K, "seeds": list(references.SEEDS), "references_url": "#"},
             "repo_url": build.REPO_URL, "hist_bin": build.HIST_BIN,
             "harnesses": harness_block(rows, runs, th, p["tasks"], meta, annotations),
-            "filters": {"harness": [[h, HARNESS_NAMES[h]] for h in HARNESS_NAMES if any(e["harness"] == h for e in p["entries"])]},
+            "filters": {"harness": [[h, HARNESS_NAMES.get(h) or next(e["agent"] for e in p["entries"] if e["harness"] == h)]
+                                    for h in list(HARNESS_NAMES) + sorted({e["harness"] for e in p["entries"]} - set(HARNESS_NAMES))
+                                    if any(e["harness"] == h for e in p["entries"])]},
             "view": {"id": fname, "label": p["label"], "current": True, "current_url": MAIN_PAGE},
             "thresholds": th, "method": METHOD,
             "different_route": {"steady_pct": round(100 * build.ROUTE_STEADY_MIN), "location_min": build.ROUTE_LOCATION_MIN}, "score_label": "Quality", "quality_note": QUALITY_NOTE,
@@ -604,7 +690,7 @@ def main() -> None:
         page = page.replace("runs in total, all with the OpenHands harness)", "runs in total, from both harnesses)")
         page = page.replace("<body>", '<body><div style="background:#fff3cd;color:#5c4400;padding:8px 16px;font:14px/1.4 '
                             'system-ui;text-align:center">Private preview of AgentLens-Bench v2, built from the '
-                            'agentlens-v2 branch. Not published. The submission section below still describes version 1.'
+                            'agentlens-v2 branch. Not published.'
                             '</div>', 1)
         (out / fname).write_text(page, encoding="utf-8")
         print(f"wrote {out / fname} ({len(p['entries'])} entries)")
