@@ -31,7 +31,6 @@ import random
 import sys
 from collections import defaultdict
 from pathlib import Path
-from statistics import median
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))

@@ -1,16 +1,17 @@
 """Build preview pages of the AgentLens-Bench v2 leaderboard from the v2 scores (for review; nothing is published).
 
-Two linked pages, made with the leaderboard's own template (website/leaderboard.html) and entry computation
-(build.build_entry), into --out (by default <data>/site, outside the repository):
+Made with the leaderboard's own template (website/leaderboard.html) and entry computation (build.build_entry), into
+--out (by default <data>/site, outside the repository):
 
-  leaderboard-v2.html      each model and harness on the 100 tasks; GPT-5.3-Codex on OpenHands combines its v1
-                           runs (the 47 v1 tasks) with its v2 runs (the 53 new tasks)
-  leaderboard-v2-47.html   every model on the 47 v1 tasks, the older models with their v1 OpenHands runs
+  leaderboard-v2.html      each model and harness with version 2 runs on all 100 tasks (version 1 runs come from the
+                           version 1 setup and do not stand in for missing version 2 runs)
+  leaderboard-v2-47.html   every model on the 47 version 1 tasks, the older models with their version 1 runs
+  leaderboard-v1*.html     the published earlier versions, shown as previous versions of version 2
+  scoring.html             the step-by-step scoring page for version 2 (explainer.py)
 
-Tier cutoffs keep the older models' version 1.3 tier shares on their own runs (evaluate_v2.anchored_cutoffs).
-
-Both pages have a filter by harness, and a section that ranks the harnesses on equal terms: each
-model that ran in both harnesses, on the tasks it ran in both, with v2 runs only (harness_block).
+Tier cutoffs come from cutoffs.py (each tier as wide as the evidence allows), and each run is tiered on its mean score
+over the draws. The board has a filter by harness and a section that ranks the harnesses on equal terms: each model
+that ran in both harnesses, on the tasks it ran in both, with version 2 runs only (harness_block).
 
 Usage (standard library only):
     python leaderboard/v2/build_v2.py /path/to/agentlens-v2-data
@@ -439,6 +440,9 @@ def customize(page: str, tiers_html: str) -> str:
     page = swap(page, "<li>The five reference runs are drawn at random. Every run is scored under five fixed draws, and the table "
                 "averages them.</li>", f"<li>{STEP_DRAWS}</li>")
     page = swap(page, '<a id="refs-link" href="#">published</a>', '<span id="refs-link">recorded with the scores</span>')
+    page = swap(page, "On the few tasks that only one other model solved, a fallback reference that includes the model's own "
+                "runs is used", "On the few tasks where fewer than two runs of other models pass, a fallback reference "
+                "that includes the model's own runs is used")
     page = swap(page, "'<td class=\"rank\">' + e.rank + \"</td>\"", "'<td class=\"rank\">' + (e.shown_rank || e.rank) + \"</td>\"")
     page = swap(page, "  function render() {", FILTER_JS)
     page = swap(page, "    var rows = data.entries.map(function (e) { e.delta = e.pass_rank - e.quality_rank; return e; });",
