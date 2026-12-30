@@ -172,9 +172,11 @@ class TierEvidenceChecks(unittest.TestCase):
         return ev, cut
 
     def test_supported_evidence_builds(self):
-        html = build_v2.tiers_section(*self.inputs())
-        self.assertIn("How tiers are set", html)
-        self.assertIn("below 65", html)
+        board, evidence = build_v2.tiers_section(*self.inputs())
+        self.assertIn("How tiers are set", board)
+        self.assertIn("below 65", board)
+        self.assertIn('href="scoring.html#cutoffs"', board)
+        self.assertIn('id="cutoffs"', evidence)
 
     def test_contradicting_evidence_stops_the_build(self):
         with self.assertRaises(SystemExit):     # Different route patches clearly more often wrong than Solid ones

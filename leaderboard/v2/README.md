@@ -24,7 +24,7 @@ A model with version 1 runs is an *older* model; the others are *newer*. Pass/fa
 | Tier cutoffs, fairness, validity, standings | `evaluate_v2.py <data>` | |
 | Tier cutoffs from the evidence, and how firmly it fixes them | `cutoffs.py` | `results/v2_cutoffs.json` |
 | What each tier means on the evidence | `tier_evidence.py` | `results/v2_tier_evidence.json` |
-| Preview pages | `build_v2.py <data>` | `<data>/site/` |
+| Preview pages, and the scoring page for v2 (`explainer.py`) | `build_v2.py <data>` | `<data>/site/` |
 
 The run logs stay outside the repository; only scores and donor tables are kept.
 

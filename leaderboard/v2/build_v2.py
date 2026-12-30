@@ -22,7 +22,6 @@ import argparse
 import json
 import random
 import re
-import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -34,7 +33,7 @@ sys.path.insert(0, str(HERE.parent))
 import build  # noqa: E402
 import protocol  # noqa: E402
 
-from v2 import evaluate_v2, pool, references  # noqa: E402
+from v2 import evaluate_v2, explainer, pool, references  # noqa: E402
 
 HARNESS_NAMES = {"openhands": "OpenHands", "copilot-cli": "GitHub Copilot CLI"}
 HARNESS_SHORT = {"openhands": "OpenHands", "copilot-cli": "Copilot CLI"}
@@ -58,7 +57,8 @@ STEP_DRAWS = ("The five reference runs follow fixed rules: never from the model 
               "from each model before any model gives a second; older models (those in version 1) and newer models taking "
               "turns; and within each, the two harnesses taking turns where both have passing runs from at least two "
               "models. Which model and which run come first is shuffled for each task. Every run is scored under five "
-              "fixed shuffles, and the table averages them. A model's runs in both harnesses meet the same references.")
+              "fixed shuffles: its score is the average of the five, and its tier comes from that average. A model's "
+              "runs in both harnesses meet the same references.")
 
 
 def names() -> dict:
@@ -291,9 +291,10 @@ def pct(x: float) -> str:
     return f"{100 * x:.0f}%"
 
 
-def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
-    """The "How tiers are set" section, from cutoffs.py (cut), tier_evidence.py (ev) and blind_review.py (review).
-    Each statement it makes is checked against the numbers, so evidence that contradicts one stops the build."""
+def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str, str]:
+    """The board's "How tiers are set" section and the scoring page's evidence for the cutoffs, from cutoffs.py (cut),
+    tier_evidence.py (ev) and blind_review.py (review). Each statement they make is checked against the numbers, so
+    evidence that contradicts one stops the build."""
     th, t, w = cut["cutoffs"], ev["tiers"], cut["widest"]
     L, I, P = th["lucky_max"], th["ideal_min"], th["partial_fail_min"]
     lw, i1, i2 = w["lucky_wrong_patch"], w["ideal_sound_v1"], w["ideal_sound_v2"]
@@ -361,12 +362,12 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
     if review:
         rn = review["lucky_cutoff"]["not_earned"]
         held_v2 = f"""
-    <p>The Lucky cutoff was fitted on version 1 runs only, so the version 2 review also checks it on other models and
+      <p>The Lucky cutoff was fitted on version 1 runs only, so the version 2 review also checks it on other models and
     both harnesses. Neither judge rated any version 2 pass as trial and error, so the check uses the next label down,
     not earned (at least one judge rated the process notably wasteful): passes below {L} were rated not earned
     {pct(rn["rate_in"])} of the time, against {pct(rn["rate_out"])} for the rest (likelihood ratio
     {rn["lr_positive"]:.1f}, interval {rn["lr_interval"][0]:.1f}–{rn["lr_interval"][1]:.1f}).</p>"""
-    return f"""<section class="narrow" id="tiers-how">
+    board = f"""<section class="narrow" id="tiers-how">
     <h2>How tiers are set</h2>
     <p>Every run gets one tier, from whether it passed the task's tests and from its quality score averaged over the
     five reference draws.</p>
@@ -377,43 +378,44 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
     <p>The Lucky cutoff decides the ranking, since the table counts every pass that is not Lucky. The Ideal cutoff
     describes a model, in its tier mix and its Unlucky fails. Of the version 2 passes, {pct(shares[2])} score {I} or
     more, {pct(shares[1])} score {L} to {I}, and {pct(shares[0])} score below {L}.</p>
-    <h3>The cutoffs</h3>
-    <p>Each tier is as wide as the evidence allows. Its cutoff gives the widest band in which being in the tier is at
-    least twice as likely for runs that have the tier's property as for runs that do not (a likelihood ratio of 2, the
-    usual lower bound for evidence that changes a judgement), with a 95% interval, resampling tasks, above 1.</p>
-    <p>Lucky's property is an unsupported pass: the patch fails a test of the issue's behaviour that the official fix
-    passes, under either of two sets of tests written from the issue and the official fix by two model families.
-    Ideal's property is a sound process: both judges of a blind review rate it at least 4 of 5 (sound, with at most
-    minor waste). The judges, two Claude models (Opus and Sonnet), saw neither the model nor the score. Ideal must meet
-    the rule on both review sets, the version 1 runs ({c["models"]} older models) and a sample of version 2 runs, each
-    weighted back to its share of all passes.</p>
-    <div class="task-wrap">
-      <table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th><th scope="col" class="num">Runs</th>
-      <th scope="col" class="num">Widest band</th><th scope="col" class="num">In the band vs the rest</th>
-      <th scope="col" class="num">Likelihood ratio</th><th scope="col" class="num">Fitted without each model</th></tr></thead>
-      <tbody>{fit_rows}</tbody></table>
-    </div>
-    <p><strong>Lucky is below {L}</strong>, the widest band of the test evidence. <strong>Ideal is from {I}</strong>,
-    the higher of the two review sets' cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff
-    stays within the range shown.</p>{held_v2}
-    <p>At the same score, the judges rate the runs of Claude models higher than those of GPT models, so the judge-based
-    numbers may lean toward Claude models. The ranking does not use them.</p>
-    <h3>What the tiers mean in practice</h3>
-    <p>On the version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged and
-    tested runs behind each row.</p>
-    <div class="task-wrap">
-      <table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="num">Share of passes</th>
-      <th scope="col" class="num">Judged sound</th><th scope="col" class="num">Judge rating (1–5)</th>
-      <th scope="col" class="num">Wrong patches</th><th scope="col" class="num">Runs</th></tr></thead><tbody>{ev_rows}</tbody></table>
-    </div>
-    <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges rated
-    bad from the rest well (AUROC {ev["auroc"]["judged_bad"][0]:.2f}), but wrong patches from correct ones only weakly
-    (AUROC {ev["auroc"]["wrong_patch"][0]:.2f}). Ideal runs are judged sound far more often than Solid ones
-    ({100 * so[0]:.0f} points more, interval {100 * so[1]:.0f} to {100 * so[2]:.0f}), but their patches are not shown to
-    be more often correct. Lucky passes' patches are wrong far more often ({100 * wl[0]:.0f} points more, interval
-    {100 * wl[1]:.0f} to {100 * wl[2]:.0f}), which is why they do not count as clean passes. Different route passes are no
-    worse than Solid ones on either count, so they count as clean passes.</p>
+    <p>Each tier is as wide as the evidence allows: being in it is at least twice as likely for runs that have the
+    tier's property as for runs that do not. For Lucky, that is a patch that fails independent tests of the issue; for
+    Ideal, a process that blind judges rate sound. <a href="scoring.html#cutoffs">The evidence and its checks</a>.</p>
   </section>"""
+    evidence = f"""<div id="cutoffs">
+      <h3>How the cutoffs are set</h3>
+      <p>Each tier is as wide as the evidence allows. Its cutoff gives the widest band in which being in the tier is at
+      least twice as likely for runs that have the tier's property as for runs that do not (a likelihood ratio of 2, the
+      usual lower bound for evidence that changes a judgement), with a 95% interval, resampling tasks, above 1.</p>
+      <p>Lucky's property is an unsupported pass: the patch fails a test of the issue's behaviour that the official fix
+      passes, under either of two sets of tests written from the issue and the official fix by two model families.
+      Ideal's property is a sound process: both judges of a blind review rate it at least 4 of 5 (sound, with at most
+      minor waste). The judges, two Claude models (Opus and Sonnet), saw neither the model nor the score. Ideal must
+      meet the rule on both review sets, the version 1 runs ({c["models"]} older models) and a sample of version 2 runs,
+      each weighted back to its share of all passes.</p>
+      <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th>
+      <th scope="col" class="num">Runs</th><th scope="col" class="num">Widest band</th>
+      <th scope="col" class="num">In the band vs the rest</th><th scope="col" class="num">Likelihood ratio</th>
+      <th scope="col" class="num">Fitted without each model</th></tr></thead><tbody>{fit_rows}</tbody></table></div>
+      <p>Lucky is below {L}, the widest band of the test evidence. Ideal is from {I}, the higher of the two review sets'
+      cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff stays within the range shown.</p>{held_v2}
+      <p>At the same score, the judges rate the runs of Claude models higher than those of GPT models, so the
+      judge-based numbers may lean toward Claude models. The ranking does not use them.</p>
+      <h3>What the tiers mean in practice</h3>
+      <p>On the version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
+      and tested runs behind each row.</p>
+      <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="num">Share of passes</th>
+      <th scope="col" class="num">Judged sound</th><th scope="col" class="num">Judge rating (1–5)</th>
+      <th scope="col" class="num">Wrong patches</th><th scope="col" class="num">Runs</th></tr></thead><tbody>{ev_rows}</tbody></table></div>
+      <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges
+      rated bad from the rest well (AUROC {ev["auroc"]["judged_bad"][0]:.2f}), but wrong patches from correct ones only
+      weakly (AUROC {ev["auroc"]["wrong_patch"][0]:.2f}). Ideal runs are judged sound far more often than Solid ones
+      ({100 * so[0]:.0f} points more, interval {100 * so[1]:.0f} to {100 * so[2]:.0f}), but their patches are not shown
+      to be more often correct. Lucky passes' patches are wrong far more often ({100 * wl[0]:.0f} points more, interval
+      {100 * wl[1]:.0f} to {100 * wl[2]:.0f}), which is why they do not count as clean passes. Different route passes are
+      no worse than Solid ones on either count, so they count as clean passes.</p>
+    </div>"""
+    return board, evidence
 
 
 def swap(page: str, old: str, new: str) -> str:
@@ -536,7 +538,8 @@ def main() -> None:
     nav = [{"id": f, "label": p["label"], "current": False, "url": f} for f, p in pages.items()]
     evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
     review = json.loads(args.review.read_text(encoding="utf-8")) if args.review.exists() else None
-    template = customize(build.PAGE.read_text(encoding="utf-8"), tiers_section(evidence, cut, review))
+    board_tiers, cutoff_evidence = tiers_section(evidence, cut, review)
+    template = customize(build.PAGE.read_text(encoding="utf-8"), board_tiers)
     block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
     for fname, p in pages.items():
         page_nav = [{**n, "current": n["url"] == fname} for n in nav]
@@ -562,8 +565,10 @@ def main() -> None:
                             '</div>', 1)
         (out / fname).write_text(page, encoding="utf-8")
         print(f"wrote {out / fname} ({len(p['entries'])} entries)")
-    if (build.SCORING_PAGE).exists():
-        shutil.copy(build.SCORING_PAGE, out / "scoring.html")
+    pool_models = sorted({nm.get(r["model"], {}).get("name", r["model"]) for r in runs.values()})
+    (out / "scoring.html").write_text(
+        explainer.build(build.SCORING_PAGE.read_text(encoding="utf-8"), th, pool_models, cutoff_evidence,
+                        round(100 * build.ROUTE_STEADY_MIN), nm["claude-opus-5.5"]["name"]), encoding="utf-8")
     print(f"cutoffs: Lucky below {th['lucky_max']}, Ideal from {th['ideal_min']}, Partial-fail from {th['partial_fail_min']}")
 
 
