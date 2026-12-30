@@ -259,13 +259,14 @@ def main() -> None:
             ys = [{**x, "q": x["q_draws"][seed]} for x in xs if seed in x["q_draws"]]
             rob[f"draw {seed}"] = lr_cutoff(ys, lab, low)
         out["analyses"][k]["robustness"] = rob
-    # the three bands at the proposed cutoffs (rounded): trend tests and the share of all passes in each band
+    # the cutoffs: Lucky from the two kinds of unsupported-pass evidence (their mean), Ideal from the judges, rounded
+    # to whole points; one scale for passes and fails, so Partial-fail starts at the Lucky cutoff
     lucky = round(median([out["analyses"]["lucky_wrong_patch"]["cutoff"], out["analyses"]["lucky_judged"]["cutoff"]]))
     ideal = round(out["analyses"]["ideal_judged"]["cutoff"])
+    out["cutoffs"] = {"lucky_max": lucky, "ideal_min": ideal, "partial_fail_min": lucky}
     band = lambda q: 0 if q < lucky else 2 if q >= ideal else 1  # noqa: E731
     wrong_by = [(sum(x["wrong"] for x in tested if band(x["q"]) == b), sum(band(x["q"]) == b for x in tested)) for b in (0, 1, 2)]
-    out["proposed"] = {"lucky_max": lucky, "ideal_min": ideal,
-                       "wrong_by_band": wrong_by, "wrong_trend_p": trend_test(wrong_by),
+    out["bands"] = {"wrong_by_band": wrong_by, "wrong_trend_p": trend_test(wrong_by),
                        "fisher_wrong_lucky_vs_rest": fisher_less(wrong_by[0][0], wrong_by[0][1] - wrong_by[0][0],
                                                                  wrong_by[1][0] + wrong_by[2][0],
                                                                  wrong_by[1][1] + wrong_by[2][1] - wrong_by[1][0] - wrong_by[2][0])}
@@ -275,7 +276,7 @@ def main() -> None:
             allq[(r["source"], r["run"])].append(float(r["quality_score"]))
     for src in ("v1", "v2"):
         qs = [sum(v) / len(v) for (s, _), v in allq.items() if s == src]
-        out["proposed"][f"band_shares_{src}"] = [sum(band(q) == b for q in qs) / len(qs) for b in (0, 1, 2)]
+        out["bands"][f"band_shares_{src}"] = [sum(band(q) == b for q in qs) / len(qs) for b in (0, 1, 2)]
     def clean(v):
         if isinstance(v, float):
             return None if v != v or v in (math.inf, -math.inf) else round(v, 4)

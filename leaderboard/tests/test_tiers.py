@@ -28,8 +28,9 @@ def row(run: str, task: str, passed: bool, q, loc, draw: int = 1) -> dict:
             "reference_score": "" if q is None else str(q), "draw": draw}
 
 
-def entry(rows: list[dict], route: bool, tasks=None) -> dict:
-    return build.build_entry("e", rows, {}, {}, TH, True, tasks or sorted({r["task_id"] for r in rows}), different_route=route)
+def entry(rows: list[dict], route: bool, tasks=None, run_tiers: bool = False) -> dict:
+    return build.build_entry("e", rows, {}, {}, TH, True, tasks or sorted({r["task_id"] for r in rows}),
+                             different_route=route, run_tiers=run_tiers)
 
 
 def task_runs(task: str, passes: int, runs: int, low_loc=100.0) -> list[dict]:
@@ -70,6 +71,32 @@ class DifferentRouteRule(unittest.TestCase):
         self.assertEqual((e["counts"]["different_route"], e["counts"]["lucky"]), (0, 0))
 
 
+class RunTiers(unittest.TestCase):
+    """With run_tiers, a run has one tier, from its mean score over the draws."""
+
+    def test_a_run_straddling_the_cutoff_gets_one_tier(self):
+        rows = [row("a", "t", True, q, 50.0, d) for d, q in enumerate((55, 58, 70), 1)]       # mean 61 >= 60
+        per_draw, per_run = entry(rows, True), entry(rows, True, run_tiers=True)
+        self.assertAlmostEqual(per_draw["lucky"], 66.7, delta=0.1)
+        self.assertEqual((per_run["lucky"], per_run["counts"]["solid"]), (0.0, 1))
+        self.assertEqual(per_draw["quality"], per_run["quality"])                               # quality uses every draw
+
+    def test_one_draw_is_the_same_either_way(self):
+        rng = random.Random(3)
+        rows = [row(f"r{i}", f"t{i % 4}", rng.random() < 0.7, round(rng.uniform(30, 95), 1), rng.choice([None, 80.0, 100.0]))
+                for i in range(40)]
+        a, b = entry(rows, True), entry(rows, True, run_tiers=True)
+        for k in ("pass_rate", "clean_pass", "quality", "ideal", "lucky", "different_route", "unlucky_fail"):
+            self.assertEqual(a[k], b[k], k)
+
+    def test_different_route_uses_the_closest_reference_run_over_the_draws(self):
+        # the run covers a known fix fully in one draw's references only
+        rows = [row("a", "t", True, 40, loc, d) for d, loc in enumerate((100.0, 60.0, 60.0), 1)]
+        rows += [row(f"b{i}", "t", True, 70, 100.0, d) for i in range(4) for d in (1, 2, 3)]
+        e = entry(rows, True, run_tiers=True)
+        self.assertEqual((e["counts"]["different_route"], e["counts"]["lucky"]), (1, 0))
+
+
 class Invariants(unittest.TestCase):
     """On random runs, the split only moves passes from Lucky to Different route."""
 
@@ -90,7 +117,11 @@ class Invariants(unittest.TestCase):
         for _ in range(300):
             rows = self.random_rows(rng)
             tasks = sorted({r["task_id"] for r in rows}) + ["not-run"]
-            off, on = entry(rows, False, tasks), entry(rows, True, tasks)
+            for run_tiers in (False, True):
+                self.check_split(entry(rows, False, tasks, run_tiers), entry(rows, True, tasks, run_tiers))
+
+    def check_split(self, off: dict, on: dict):
+        if True:
             for k in ("pass_rate", "quality", "ideal", "unlucky_fail"):
                 self.assertEqual(off[k], on[k], k)
             self.assertAlmostEqual(off["lucky"], on["lucky"] + on["different_route"], delta=0.11)
@@ -108,35 +139,41 @@ class Invariants(unittest.TestCase):
         for _ in range(200):
             rows = self.random_rows(rng)
             tasks = sorted({r["task_id"] for r in rows})
-            on = entry(rows, True, tasks)
+            on = entry(rows, True, tasks, run_tiers=True)
             shares = build_v2.task_shares(rows, TH)
             self.assertAlmostEqual(100 * sum(shares[t]["clean"] for t in tasks) / len(tasks), on["clean_pass"], delta=0.051)
             self.assertAlmostEqual(100 * sum(shares[t]["pass"] for t in tasks) / len(tasks), on["pass_rate"], delta=0.051)
 
 
 class TierEvidenceChecks(unittest.TestCase):
-    def evidence(self, **dr_wrong) -> dict:
-        tier = lambda w, r=4.0, vs=None: {"rating": [r, r - 0.3, r + 0.3], "wrong": [w, w / 2, w * 1.5],  # noqa: E731
-                                           "share_of_v1_passes": 0.1, "judged": 10, "tested": 50,
-                                           **({} if vs is None else {"wrong_vs_solid": vs[0], "rating_vs_solid": vs[1]})}
-        return {"cutoffs": {"youden_lucky_max": [64, 58, 70], "judged_runs": 141, "judged_bad_runs": 15, "models": 8,
-                            "v13_shares": {"lucky": 0.1, "ideal": 0.13, "partial_fail": 0.5}},
-                "auroc": {"judged_bad": [0.78, 0.66, 0.87], "wrong_patch": [0.55, 0.45, 0.68]},
-                "tested_patches": 800, "tested_tasks": 36,
-                "tiers": {"Ideal": tier(0.12, 4.4, ([-0.02, -0.08, 0.04], [0.5, 0.2, 0.9])),
-                          "Solid": tier(0.15, 3.9),
-                          "Different route": tier(0.14, 3.95, (dr_wrong.get("vs", [-0.01, -0.09, 0.1]), [0.05, -1, 0.7])),
-                          "Lucky": tier(0.45, 3.5, ([0.3, 0.04, 0.6], [-0.4, -1.1, 0.01]))}}
+    def inputs(self, dr_wrong=(-0.01, -0.09, 0.1), lucky_cut=61) -> tuple[dict, dict]:
+        def tier(w, r, wvs=None, rvs=None):
+            return {"rating": [r, r - 0.3, r + 0.3], "wrong": [w, w / 2, min(1, w * 1.5)], "share_of_v1_passes": 0.05,
+                    "judged": 12, "tested": 30, **({} if wvs is None else {"wrong_vs_solid": list(wvs), "rating_vs_solid": list(rvs)})}
+        ev = {"cutoffs": {"judged_runs": 141, "judged_bad_runs": 15, "models": 8},
+              "auroc": {"judged_bad": [0.78, 0.66, 0.87], "wrong_patch": [0.6, 0.48, 0.71]},
+              "tested_patches": 848, "tested_tasks": 36,
+              "tiers": {"Ideal": tier(0.1, 4.7, (-0.04, -0.13, 0.13), (0.8, 0.4, 1.3)), "Solid": tier(0.14, 3.9),
+                        "Different route": tier(0.13, 3.3, dr_wrong, (-0.6, -1.6, 0.35)),
+                        "Lucky": tier(0.88, 3.6, (0.74, 0.31, 0.89), (-0.31, -1.39, -0.01))}}
+        def fit(c, lo, hi, auc):
+            return {"cutoff": c, "auroc": auc, "auroc_interval": [auc - 0.12, auc + 0.12], "slope_expected_share": 0.97,
+                    "leave_one_model_out": {"spread": [lo, hi], "held_out": {"rate_in": 0.35, "rate_out": 0.14}}}
+        cut = {"cutoffs": {"lucky_max": lucky_cut, "ideal_min": 82, "partial_fail_min": lucky_cut},
+               "analyses": {"lucky_wrong_patch": fit(61.0, 58.3, 63.8, 0.6), "lucky_judged": fit(60.9, 57.6, 64.1, 0.78),
+                            "ideal_judged": fit(81.6, 78.0, 85.0, 0.63)}}
+        return ev, cut
 
     def test_supported_evidence_builds(self):
-        html = build_v2.tiers_section(self.evidence(), {"lucky_max": 62, "ideal_min": 81, "partial_fail_min": 62})
+        html = build_v2.tiers_section(*self.inputs())
         self.assertIn("How tiers are set", html)
+        self.assertIn("below 61", html)
 
     def test_contradicting_evidence_stops_the_build(self):
         with self.assertRaises(SystemExit):     # Different route patches clearly more often wrong than Solid ones
-            build_v2.tiers_section(self.evidence(vs=[0.2, 0.05, 0.4]), {"lucky_max": 62, "ideal_min": 81, "partial_fail_min": 62})
-        with self.assertRaises(SystemExit):     # the share-matched cutoff outside the blind-review interval
-            build_v2.tiers_section(self.evidence(), {"lucky_max": 50, "ideal_min": 81, "partial_fail_min": 62})
+            build_v2.tiers_section(*self.inputs(dr_wrong=(0.2, 0.05, 0.4)))
+        with self.assertRaises(SystemExit):     # a Lucky cutoff outside where the evidence puts it
+            build_v2.tiers_section(*self.inputs(lucky_cut=70))
 
 
 if __name__ == "__main__":

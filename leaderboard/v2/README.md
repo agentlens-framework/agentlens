@@ -22,7 +22,8 @@ A model with version 1 runs is an *older* model; the others are *newer*. Pass/fa
 | Choose each reference's donors | `references.py` | |
 | Score every run under five draws | `score_v2.py <data>` | `results/v2_scores.csv` and its donor table |
 | Tier cutoffs, fairness, validity, standings | `evaluate_v2.py <data>` | |
-| Evidence behind the tiers, from the version 1 runs | `tier_evidence.py` | `results/v2_tier_evidence.json` |
+| Tier cutoffs from the evidence, and how firmly it fixes them | `cutoffs.py` | `results/v2_cutoffs.json` |
+| What each tier means on the evidence | `tier_evidence.py` | `results/v2_tier_evidence.json` |
 | Preview pages | `build_v2.py <data>` | `<data>/site/` |
 
 The run logs stay outside the repository; only scores and donor tables are kept.
@@ -50,8 +51,15 @@ pieces of one chained command (`intent._same_action`).
 
 ## Tiers
 
-Each run gets a tier from whether it passed and from its quality score. The cutoffs are share-matched: they give the
-version 1 runs the tier shares they have on version 1.3 (`evaluate_v2.anchored_cutoffs`).
+Each run gets one tier, from whether it passed and from its quality score averaged over the five draws (for Different
+route, its best edit location over the draws). One scale serves passes and fails: two cutoffs, Lucky (61) and Ideal
+(82), with Partial-fail from the Lucky cutoff.
+
+`cutoffs.py` sets each cutoff where the score's likelihood ratio for the tier's evidence reaches 2, from a logistic fit
+of that evidence on the score (judged runs weighted to the real tier sizes): Lucky from wrong patches (61.0) and from
+runs judged trial and error (60.9), Ideal from runs judged purposeful and efficient (81.6). It checks the cutoffs on
+held-out models, on each judge and test set and each draw, and reports AUROC, relative risks and likelihood ratios with
+intervals over tasks. Only the Lucky cutoff affects the ranking; the Ideal evidence is weaker.
 
 | Tier | Tests | Quality score |
 |---|---|---|

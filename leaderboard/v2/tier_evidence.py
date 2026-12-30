@@ -8,12 +8,9 @@ Version 1 runs are the ones with independent evidence (leaderboard/v2_research/v
                          fix passes twice
 
 It writes, for the page's "How tiers are set" section:
-  cutoffs            the share-matched cutoffs, the version 1.3 shares they keep, and the blind-review (Youden)
-                     cutoff, weighted back to the real sizes of the sampled strata, with its 95% interval over tasks
-                     (few runs are judged bad, so the best cutoff is only loosely pinned down)
+  cutoffs            the cutoffs it used (from cutoffs.py) and the size of the evidence
   tiers              per v2 tier of passing runs: mean judge rating, judged-bad rate and wrong-patch rate (either
-                     test set), with 95% intervals over tasks; a run counts toward each draw's tier with weight
-                     1/draws
+                     test set), with 95% intervals over tasks; each run has one tier, from its mean score
                      and each tier's difference from Solid with its interval
   auroc              how well the quality score tells a judged-bad process, and a wrong patch, from the rest
 
@@ -97,7 +94,8 @@ def load(scores: Path, validation: Path, th: dict | None = None) -> dict:
     """The v1 runs with evidence, scored under v2: {"rows", "th", "runs", "judged", "tested"}.
 
     runs     each passing v1 run with a score: task, model, mean score q, its score in each draw (q_draws), and its
-             share of draws in each tier under th (default: the anchored cutoffs)
+             tier under th (default: the anchored cutoffs) from its mean score and best edit location, as the
+             leaderboard tiers a run (tiers: 1 for its tier, 0 for the others)
     judged   the runs both judges rated: rating (mean), ratings (per judge), bad (rating <= 2.5), stratum, and w, the
              weight that restores the sampled strata (40 runs per version 1.1 tier) to their real sizes
     tested   the passing patches both differential test sets judge: wrong (either set), wrong_g, wrong_c
@@ -107,7 +105,7 @@ def load(scores: Path, validation: Path, th: dict | None = None) -> dict:
     v1 = [r for r in rows if r["source"] == "v1"]
     steady = steadiness(v1, "run", "task", "model")
 
-    # each passing v1 run: mean score, score per draw, and its share of draws in each v2 tier
+    # each passing v1 run: mean score, score per draw, and its tier from its means over the draws
     per = defaultdict(list)
     for r in v1:
         if r["passed"] == "True" and r["quality_score"] != "":
@@ -115,8 +113,9 @@ def load(scores: Path, validation: Path, th: dict | None = None) -> dict:
     runs = {}
     for rid, rs in per.items():
         tiers = dict.fromkeys(TIERS, 0.0)
-        for r in rs:
-            tiers[tier_of(float(r["quality_score"]), r["location_score"], steady[(r["model"], r["task"])], th)] += 1 / len(rs)
+        locs = [float(r["location_score"]) for r in rs if r["location_score"] not in ("", None)]
+        q = mean(float(r["quality_score"]) for r in rs)
+        tiers[tier_of(q, str(max(locs)) if locs else "", steady[(rs[0]["model"], rs[0]["task"])], th)] = 1.0
         runs[rid] = {"run": rid, "task": rs[0]["task"], "model": rs[0]["model"], "tiers": tiers,
                      "q": mean(float(r["quality_score"]) for r in rs),
                      "q_draws": {str(r["draw"]): float(r["quality_score"]) for r in rs}}
@@ -165,25 +164,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
     ap.add_argument("--validation", type=Path, default=HERE.parent / "v2_research" / "validation")
+    ap.add_argument("--cutoffs", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json",
+                    help="the cutoffs from cutoffs.py")
     ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json")
     args = ap.parse_args()
-    d = load(args.scores, args.validation)
+    th = json.loads(args.cutoffs.read_text(encoding="utf-8"))["cutoffs"]
+    d = load(args.scores, args.validation, th)
     rows, th, runs, judged, tested = d["rows"], d["th"], d["runs"], d["judged"], d["tested"]
     v1 = [r for r in rows if r["source"] == "v1"]
 
-    def youden(xs: list[dict]) -> float:
-        bad_w = sum(x["w"] for x in xs if x["bad"])
-        good_w = sum(x["w"] for x in xs if not x["bad"])
-        if not bad_w or not good_w:
-            return float("nan")
-        return max(range(40, 90), key=lambda c: (sum(x["w"] for x in xs if x["bad"] and x["q"] < c) / bad_w
-                                                 - sum(x["w"] for x in xs if not x["bad"] and x["q"] < c) / good_w, -c))
-
     rng = random.Random(0)
     out = {
-        "cutoffs": {**th, "youden_lucky_max": [youden(judged), *boot(judged, youden, rng)], "judged_runs": len(judged),
-                    "judged_bad_runs": sum(x["bad"] for x in judged), "models": len({r["model"] for r in v1}),
-                    "v13_shares": dict(zip(("lucky", "ideal", "partial_fail"), evaluate_v2.v13_shares()))},
+        "cutoffs": {**th, "judged_runs": len(judged), "judged_bad_runs": sum(x["bad"] for x in judged),
+                    "models": len({r["model"] for r in v1})},
         "tiers": {},
         "auroc": {
             "judged_bad": [auroc([x["q"] for x in judged if x["bad"]], [x["q"] for x in judged if not x["bad"]]),

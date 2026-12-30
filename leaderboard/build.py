@@ -71,7 +71,8 @@ def _pct(n: float, d: float) -> float:
 
 
 def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[str, dict], th: dict,
-                unlucky_fail: bool = False, all_tasks: list[str] | None = None, different_route: bool = False) -> dict:
+                unlucky_fail: bool = False, all_tasks: list[str] | None = None, different_route: bool = False,
+                run_tiers: bool = False) -> dict:
     """One leaderboard entry from per-trajectory, per-draw score rows.
 
     ``rows`` need trajectory_id, task_id, passed, quality_score and draw. Waste
@@ -88,6 +89,12 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     instead of Lucky when it changed all the code one known-good run changed, on a
     task the agent passes steadily (ROUTE_LOCATION_MIN, ROUTE_STEADY_MIN). A
     Different route counts as a clean pass. Rows then need location_score.
+
+    With ``run_tiers``, a run's tier comes from its mean score over the draws
+    (and, for Different route, its best edit location: the closest reference
+    run over all draws), so each run has one tier; the quality average and
+    its interval still use every draw. Without it, each draw's row is tiered
+    on its own score.
     """
     # Draws are grouped by seed. A submission has one draw per seed and reference set
     # ("<seed>/<left-out model>"); its sets are averaged within the seed, so a task with fewer
@@ -107,10 +114,28 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         task_passes[task].append(ok)
     steady = {t: mean(v) >= ROUTE_STEADY_MIN for t, v in task_passes.items()}
 
+    # the score and edit location a row is tiered on: its own, or with run_tiers its run's means over the draws
+    run_q: dict[str, list[float]] = defaultdict(list)
+    run_loc: dict[str, list[float]] = defaultdict(list)
+    for r in rows:
+        if r["quality_score"] not in ("", None):
+            run_q[r["trajectory_id"]].append(float(r["quality_score"]))
+        if r.get("location_score") not in ("", None):
+            run_loc[r["trajectory_id"]].append(float(r["location_score"]))
+
+    def tier_score(r: dict) -> float:
+        return mean(run_q[r["trajectory_id"]]) if run_tiers else float(r["quality_score"])
+
     def route(r: dict) -> bool:
         """A low-scoring pass that is a Different route rather than Lucky."""
+        if not different_route or not steady[r["task_id"]]:
+            return False
+        if run_tiers:
+            # all the code one known-good run changed: the closest reference run over all the draws
+            locs = run_loc.get(r["trajectory_id"])
+            return bool(locs) and max(locs) >= ROUTE_LOCATION_MIN
         loc = r.get("location_score")
-        return different_route and steady[r["task_id"]] and loc not in ("", None) and float(loc) >= ROUTE_LOCATION_MIN
+        return loc not in ("", None) and float(loc) >= ROUTE_LOCATION_MIN
 
     # Per-draw statistics, averaged over draws; "w_" keys are task-weighted
     per_draw = []
@@ -124,7 +149,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
             # one = this row's share of one run (1 / reference sets); w = its share of the task when weighted
             one = len(task_runs_d[r["task_id"]]) / per_task[r["task_id"]]
             w = 1 / per_task[r["task_id"]] if all_tasks is not None else one
-            if r["quality_score"] in ("", None):
+            scored = r["quality_score"] not in ("", None)
+            if not scored and not (run_tiers and run_q[r["trajectory_id"]]):
                 # no reference (no other run of the task passes): it counts as a pass, and as a clean one, since
                 # there is nothing to call it Lucky against, or as a fail; it has no score and no tier
                 tier = ["passing", "clean", "unscored"] if r["passed"] == "True" else ["failing"]
@@ -132,22 +158,27 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
                     stat[k] += one
                     stat["w_" + k] += w
                 continue
-            x = float(r["quality_score"])
+            # with run_tiers, a draw without a reference still takes the tier of its run's mean score
+            xt = tier_score(r)
             if r["passed"] == "True":
-                low = x < th["lucky_max"]
-                tier = (["passing"] + (["ideal"] if x >= th["ideal_min"] else [])
+                low = xt < th["lucky_max"]
+                tier = (["passing"] + (["ideal"] if xt >= th["ideal_min"] else [])
                         + (["different_route", "clean"] if low and route(r) else ["lucky"] if low else ["clean"]))
-                stat["w_quality"] += w * x
+                if scored:
+                    stat["w_quality"] += w * float(r["quality_score"])
+                else:
+                    stat["w_no_score"] += w
             else:
-                band = "unlucky_fail" if unlucky_fail and x >= th["ideal_min"] else "partial_fail" if x >= th["partial_fail_min"] else None
+                band = ("unlucky_fail" if unlucky_fail and xt >= th["ideal_min"]
+                        else "partial_fail" if xt >= th["partial_fail_min"] else None)
                 tier = ["failing"] + ([band] if band else [])
             for k in tier:
                 stat[k] += one
                 stat["w_" + k] += w
         stat["w_failing"] += len(not_run)
         total = stat["w_passing"] + stat["w_failing"]
-        scored = stat["w_passing"] - stat["w_unscored"]
-        stat["quality"] = stat["w_quality"] / scored if scored else 0.0
+        with_score = stat["w_passing"] - stat["w_unscored"] - stat["w_no_score"]
+        stat["quality"] = stat["w_quality"] / with_score if with_score else 0.0
         # share of all runs (tasks, when weighted) that pass and are not Lucky
         stat["clean_pass"] = _pct(stat["w_clean"], total)
         stat["pass_rate"] = _pct(stat["w_passing"], total)
@@ -170,7 +201,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     hist = [0.0] * (100 // HIST_BIN)
     for r in rows:
         if r["passed"] == "True" and r["quality_score"] not in ("", None):
-            hist[min(int(float(r["quality_score"]) // HIST_BIN), len(hist) - 1)] += 1 / rows_per_run[r["trajectory_id"]]
+            # with run_tiers each run is placed by its mean, the score its tier comes from
+            hist[min(int(tier_score(r) // HIST_BIN), len(hist) - 1)] += 1 / rows_per_run[r["trajectory_id"]]
 
     ann_pass = [annotations[t] for t, r in runs.items() if r["passed"] == "True" and t in annotations]
     counts = {k: round(avg.get(k, 0.0)) for k in ("passing", "failing", "ideal", "lucky", "partial_fail", "unlucky_fail")}
@@ -193,8 +225,8 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
     clean_run: dict[str, list[float]] = defaultdict(list)
     task_of: dict[str, str] = {}
     for r in rows:
-        clean_run[r["trajectory_id"]].append(r["passed"] == "True" and (r["quality_score"] in ("", None)
-                                                                       or float(r["quality_score"]) >= th["lucky_max"]
+        has_tier = r["quality_score"] not in ("", None) or (run_tiers and run_q[r["trajectory_id"]])
+        clean_run[r["trajectory_id"]].append(r["passed"] == "True" and (not has_tier or tier_score(r) >= th["lucky_max"]
                                                                        or route(r)))
         task_of[r["trajectory_id"]] = r["task_id"]
     by_task_clean: dict[str, list[float]] = defaultdict(list)
@@ -215,7 +247,7 @@ def build_entry(entry_id: str, rows: list[dict], meta: dict, annotations: dict[s
         in_band: dict[str, list[bool]] = defaultdict(list)
         for r in rows:
             if r["passed"] != "True" and r["quality_score"] not in ("", None):
-                in_band[r["trajectory_id"]].append(float(r["quality_score"]) >= th["ideal_min"])
+                in_band[r["trajectory_id"]].append(tier_score(r) >= th["ideal_min"])
         for t, v in in_band.items():
             if sum(v) > len(v) / 2:
                 unlucky_tasks[runs[t]["task_id"]] += 1

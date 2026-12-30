@@ -504,9 +504,12 @@
    }
   }
  },
- "proposed": {
+ "cutoffs": {
   "lucky_max": 61,
   "ideal_min": 82,
+  "partial_fail_min": 61
+ },
+ "bands": {
   "wrong_by_band": [
    [
     19,
