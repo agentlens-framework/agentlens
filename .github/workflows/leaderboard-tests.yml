@@ -3,14 +3,16 @@ name: Leaderboard tests
 on:
   pull_request:
     paths:
-      - "leaderboard/**.py"
+      - "leaderboard/**"
       - "sdk/**"
+      - "agentlens-bench/**"
       - ".github/workflows/leaderboard-tests.yml"
   push:
     branches: [main]
     paths:
-      - "leaderboard/**.py"
+      - "leaderboard/**"
       - "sdk/**"
+      - "agentlens-bench/**"
 
 permissions:
   contents: read
@@ -18,7 +20,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -29,9 +31,12 @@ jobs:
           python-version: "3.11"
 
       - name: Install the SDK
-        run: pip install --quiet ./sdk
+        run: pip install --quiet ./sdk pytest
 
-      - name: Submission tools
+      - name: SDK tests
+        run: python -m pytest -q sdk/tests
+
+      - name: Leaderboard tests (submission tools, scoring rules, released versions reproduce)
         run: python -m unittest discover -s leaderboard/tests -v
 
       - name: Leaderboard page builds
