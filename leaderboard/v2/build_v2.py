@@ -292,7 +292,7 @@ def pct(x: float) -> str:
     return f"{100 * x:.0f}%"
 
 
-def tiers_section(ev: dict, cut: dict) -> str:
+def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
     """The "How tiers are set" section, from cutoffs.py (cut) and tier_evidence.py (ev). Each statement it makes is
     checked against the numbers, so evidence that contradicts one stops the build."""
     th, t, an = cut["cutoffs"], ev["tiers"], cut["analyses"]
@@ -315,6 +315,10 @@ def tiers_section(ev: dict, cut: dict) -> str:
                                                      and t["Different route"]["rating_vs_solid"][2] >= 0,
         "the score separates judged-bad processes": ev["auroc"]["judged_bad"][1] > 0.5,
     }
+    if review:
+        rl_ = review["lucky_cutoff"]["not_earned"]
+        checks["on version 2 runs, passes below the Lucky cutoff are more often rated not earned (LR interval above 1)"] = \
+            rl_["lr_interval"][0] > 1
     failed = [k for k, ok in checks.items() if not ok]
     if failed:
         raise SystemExit("the tier evidence no longer supports: " + "; ".join(failed))
@@ -349,6 +353,24 @@ def tiers_section(ev: dict, cut: dict) -> str:
         f'<td class="num">{v["judged"]:.0f} · {v["tested"]:.0f}</td></tr>' for k, v in t.items())
     c = ev["cutoffs"]
     rl, ri, wl = t["Lucky"]["rating_vs_solid"], t["Ideal"]["rating_vs_solid"], t["Lucky"]["wrong_vs_solid"]
+    held_v2 = ""
+    if review:
+        rn, ic = review["lucky_cutoff"]["not_earned"], review["ideal_cutoff"]
+        bands = {b["band"]: b for b in review["bands"]}
+        top = bands["from Ideal cutoff"]
+        ideal_ok = ic["lr_interval"][0] > 1
+        held_v2 = f"""
+    <h3>A check on version 2 runs</h3>
+    <p>The cutoffs were then checked on runs they were not fitted on: {review["runs"]} passing version 2 runs of the
+    newer models in both harnesses, drawn across the score range and reviewed blind in the same way (each run weighted
+    back to its share of all passes). Neither judge rated any of them as trial and error, so the check uses the next
+    label down: not earned, where at least one judge rated the process notably inefficient. Passes below {L} were
+    rated not earned {pct(rn["rate_in"])} of the time, against {pct(rn["rate_out"])} for the rest (likelihood ratio
+    {rn["lr_positive"]:.1f}, interval {rn["lr_interval"][0]:.1f}–{rn["lr_interval"][1]:.1f}), so the Lucky cutoff holds on these
+    models and harnesses. {"Runs from " + str(I) + " up were rated purposeful and efficient more often than the rest (likelihood ratio " + f"{ic['lr_positive']:.1f}" + ")." if ideal_ok else "Runs from " + str(I) + " up were rated purposeful and efficient " + pct(top["purposeful"]) + " of the time, against " + pct(ic["rate_out"]) + " for the rest (likelihood ratio " + f"{ic['lr_positive']:.1f}" + ", interval " + f"{ic['lr_interval'][0]:.1f}–{ic['lr_interval'][1]:.1f}" + "), which does not confirm the Ideal cutoff on these runs."}</p>
+    <p>The judges are two Claude models (Opus and Sonnet). At the same score they rate the runs of Claude models higher
+    than those of GPT models, so the judge-based numbers may lean toward Claude models; the ranking does not use
+    them.</p>"""
     dr = t["Different route"]
     return f"""<section class="narrow" id="tiers-how">
     <h2>How tiers are set</h2>
@@ -381,6 +403,7 @@ def tiers_section(ev: dict, cut: dict) -> str:
     <p><strong>Ideal is from {I}.</strong> {"Its evidence is weaker: the score separates the judges' top-rated runs from the rest only modestly, and the interval of that separation includes chance." if ideal_chance else "The score separates the judges' top-rated runs from the rest."}
     Most passing runs are Solid, because the score tells the best and the weakest passes apart from the rest, not finer
     grades in between.</p>
+    {held_v2}
     <h3>What the tiers mean in practice</h3>
     <p>On the same version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the
     judged and tested runs behind each row.</p>
@@ -438,6 +461,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, help="output folder (default: <data>/site)")
     ap.add_argument("--cutoffs", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json",
                     help="tier cutoffs and their study, written by cutoffs.py")
+    ap.add_argument("--review", type=Path, default=HERE.parent / "results" / "v2_blind_review.json",
+                    help="the blind review of version 2 runs, written by blind_review.py evaluate")
     ap.add_argument("--evidence", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json",
                     help="tier evidence written by tier_evidence.py")
     args = ap.parse_args()
@@ -519,7 +544,8 @@ def main() -> None:
         p["entries"] = mark(entries_for(page_rows, th, p["tasks"], p["key"], meta, annotations), page_rows, p["key"])
     nav = [{"id": f, "label": p["label"], "current": False, "url": f} for f, p in pages.items()]
     evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
-    template = customize(build.PAGE.read_text(encoding="utf-8"), tiers_section(evidence, cut))
+    review = json.loads(args.review.read_text(encoding="utf-8")) if args.review.exists() else None
+    template = customize(build.PAGE.read_text(encoding="utf-8"), tiers_section(evidence, cut, review))
     block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
     for fname, p in pages.items():
         page_nav = [{**n, "current": n["url"] == fname} for n in nav]

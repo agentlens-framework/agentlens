@@ -1,0 +1,213 @@
+{
+ "judges": [
+  "opus",
+  "sonnet"
+ ],
+ "runs": 301,
+ "sampled": 301,
+ "bands": [
+  {
+   "band": "below Lucky cutoff",
+   "runs": 60,
+   "rating": 3.7583333333333333,
+   "rating_interval": [
+    3.5,
+    4.016666666666667
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.5166666666666667,
+   "not_earned_interval": [
+    0.3333333333333333,
+    0.7241379310344828
+   ],
+   "purposeful": 0.18333333333333332,
+   "purposeful_interval": [
+    0.04411764705882353,
+    0.34545454545454546
+   ]
+  },
+  {
+   "band": "61\u201370",
+   "runs": 70,
+   "rating": 3.914285714285714,
+   "rating_interval": [
+    3.7803030303030303,
+    4.043478260869565
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.32857142857142857,
+   "not_earned_interval": [
+    0.2153846153846154,
+    0.42857142857142855
+   ],
+   "purposeful": 0.22857142857142856,
+   "purposeful_interval": [
+    0.12857142857142856,
+    0.328125
+   ]
+  },
+  {
+   "band": "70\u201376",
+   "runs": 70,
+   "rating": 4.207142857142857,
+   "rating_interval": [
+    4.069230769230769,
+    4.328767123287672
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.2,
+   "not_earned_interval": [
+    0.1,
+    0.3125
+   ],
+   "purposeful": 0.4142857142857143,
+   "purposeful_interval": [
+    0.29850746268656714,
+    0.5217391304347826
+   ]
+  },
+  {
+   "band": "76\u201382",
+   "runs": 70,
+   "rating": 4.192857142857143,
+   "rating_interval": [
+    4.064285714285714,
+    4.327586206896552
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.08571428571428572,
+   "not_earned_interval": [
+    0.015873015873015872,
+    0.1643835616438356
+   ],
+   "purposeful": 0.32857142857142857,
+   "purposeful_interval": [
+    0.208955223880597,
+    0.463768115942029
+   ]
+  },
+  {
+   "band": "from Ideal cutoff",
+   "runs": 31,
+   "rating": 4.403225806451613,
+   "rating_interval": [
+    4.242857142857143,
+    4.583333333333333
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.03225806451612903,
+   "not_earned_interval": [
+    0,
+    0.07317073170731707
+   ],
+   "purposeful": 0.5161290322580645,
+   "purposeful_interval": [
+    0.36363636363636365,
+    0.6923076923076923
+   ]
+  }
+ ],
+ "agreement": {
+  "within_one_point": 1,
+  "same_label": 0.867109634551495
+ },
+ "lucky_cutoff": {
+  "bad": {
+   "n_in": 60,
+   "n_out": 241,
+   "rate_in": NaN,
+   "rate_out": NaN,
+   "relative_risk": NaN,
+   "sensitivity": NaN,
+   "specificity": NaN,
+   "lr_positive": NaN,
+   "lr_negative": NaN,
+   "lr_interval": [
+    NaN,
+    NaN
+   ]
+  },
+  "not_earned": {
+   "n_in": 60,
+   "n_out": 241,
+   "rate_in": 0.5166666666666667,
+   "rate_out": 0.189676775738228,
+   "relative_risk": 2.723932145386718,
+   "sensitivity": 0.044354717107577865,
+   "specificity": 0.989938941407311,
+   "lr_positive": 4.4085537022723145,
+   "lr_negative": 0.965357804324642,
+   "lr_interval": [
+    1.9032697910226797,
+    13.479661430773975
+   ]
+  }
+ },
+ "ideal_cutoff": {
+  "n_in": 31,
+  "n_out": 270,
+  "rate_in": 0.5161290322580645,
+  "rate_out": 0.3568137448885357,
+  "relative_risk": 1.4464942554813773,
+  "sensitivity": 0.012269020176330664,
+  "specificity": 0.9935812466441637,
+  "lr_positive": 1.9114334974680023,
+  "lr_negative": 0.9941119391692891,
+  "lr_interval": [
+   0.9114863259920337,
+   4.7984688221617695
+  ]
+ },
+ "auroc": {
+  "not_earned": [
+   0.6317616695150456,
+   0.5331962820591535,
+   0.7411177729294749
+  ],
+  "purposeful": [
+   0.5172770884911871,
+   0.4321840986667024,
+   0.5970253575135877
+  ]
+ },
+ "refit": {
+  "lucky_not_earned": 65.57458718237419,
+  "ideal_purposeful": 98.96576249512206
+ },
+ "by_family": {
+  "Claude, band 0": 4.166666666666667,
+  "Claude, band 1": 4.409090909090909,
+  "Claude, band 2": 4.515625,
+  "Claude, band 3": 4.211538461538462,
+  "Claude, band 4": 4.46,
+  "GPT, band 0": 3.5833333333333335,
+  "GPT, band 1": 3.6875,
+  "GPT, band 2": 3.9473684210526314,
+  "GPT, band 3": 4.138888888888889,
+  "GPT, band 4": 4.166666666666667
+ },
+ "by_harness": {
+  "copilot-cli": 4.048611111111111,
+  "openhands": 4.082802547770701
+ }
+}

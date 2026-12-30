@@ -134,6 +134,8 @@ def resample(xs: list[dict], rng: random.Random) -> list[dict]:
 
 def interval(xs: list[dict], stat, rng: random.Random, n: int = BOOT) -> list[float]:
     vals = sorted(v for v in (stat(resample(xs, rng)) for _ in range(n)) if v == v)
+    if not vals:
+        return [float("nan"), float("nan")]
     return [vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]]
 
 
