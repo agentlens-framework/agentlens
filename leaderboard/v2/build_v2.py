@@ -9,7 +9,7 @@ Two linked pages, made with the leaderboard's own template (website/leaderboard.
 
 Tier cutoffs keep the older models' version 1.3 tier shares on their own runs (evaluate_v2.anchored_cutoffs).
 
-Both pages have filters by harness and by model era, and a section that ranks the harnesses on equal terms: each
+Both pages have a filter by harness, and a section that ranks the harnesses on equal terms: each
 model that ran in both harnesses, on the tasks it ran in both, with v2 runs only (harness_block).
 
 Usage (standard library only):
@@ -38,7 +38,6 @@ from v2 import evaluate_v2, pool, references  # noqa: E402
 
 HARNESS_NAMES = {"openhands": "OpenHands", "copilot-cli": "GitHub Copilot CLI"}
 HARNESS_SHORT = {"openhands": "OpenHands", "copilot-cli": "Copilot CLI"}
-ERA_NAMES = {"newer": "Newer models", "older": "Older models (in v1)"}
 BOOT = 2000  # task resamples for the intervals of the harness gaps
 NEW_MODELS = {
     "claude-opus-5.5": {"name": "Claude Opus 5.5", "org": "Anthropic"},
@@ -265,10 +264,10 @@ HARNESS_JS = """  var HB = data.harnesses;
   }
 """
 
-FILTER_JS = """  // Filters: by harness and by model era; ranks are recomputed among the entries shown
-  var filt = { harness: "", era: "" };
+FILTER_JS = """  // Filter by harness; ranks are recomputed among the entries shown
+  var filt = { harness: "" };
   var fbox = document.getElementById("filters");
-  fbox.innerHTML = [["harness", "Harness"], ["era", "Models"]].filter(function (g) { return data.filters[g[0]].length > 1; }).map(function (g) {
+  fbox.innerHTML = [["harness", "Harness"]].filter(function (g) { return data.filters[g[0]].length > 1; }).map(function (g) {
     return '<div class="fgroup" role="group" aria-label="' + g[1] + '"><span class="flabel">' + g[1] + "</span>" +
       [["", "All"]].concat(data.filters[g[0]]).map(function (o) {
         return '<button type="button" class="chip" data-group="' + g[0] + '" data-value="' + esc(o[0]) + '" aria-pressed="' +
@@ -283,7 +282,7 @@ FILTER_JS = """  // Filters: by harness and by model era; ranks are recomputed a
     fbox.querySelectorAll('button[data-group="' + g + '"]').forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
     render();
   });
-  function shown(e) { return (!filt.harness || e.harness === filt.harness) && (!filt.era || e.era === filt.era); }
+  function shown(e) { return !filt.harness || e.harness === filt.harness; }
 
   function render() {"""
 
@@ -501,13 +500,13 @@ def main() -> None:
                                f"runs and {100 * mean(b):.0f}% in its version 2 {HARNESS_NAMES[h]} runs")
         return "; ".join(out)
     def mark(entries: list[dict], page_rows: list[dict], key) -> list[dict]:
-        """Harness and era for the filters, and which runs an entry has when they are not all v2 runs."""
+        """Harness for the filter, and which runs an entry has when they are not all v2 runs."""
         sources = defaultdict(set)
         for r in page_rows:
             sources[key(r)].add(r["source"])
         for e in entries:
-            model, harness = e["id"].split("@")
-            e["harness"], e["era"] = harness.replace(" (v1)", ""), runs_era[model]
+            harness = e["id"].split("@")[1]
+            e["harness"] = harness.replace(" (v1)", "")
             got = sources.get(e["id"], set())
             if got == {"v1"}:
                 e["agent"] += " · v1 runs"
@@ -515,7 +514,6 @@ def main() -> None:
                 e["agent"] += " · v1 and v2 runs"
         return entries
 
-    runs_era = {r["model"]: r["era"] for r in runs.values()}
     pages = {
         "leaderboard-v2.html": {
             "label": "Version 2 · 100 tasks", "tasks": all_tasks,
@@ -547,8 +545,7 @@ def main() -> None:
             "protocol": {"version": "v2", "k": references.K, "seeds": list(references.SEEDS), "references_url": "#"},
             "repo_url": build.REPO_URL, "hist_bin": build.HIST_BIN,
             "harnesses": harness_block(rows, runs, th, p["tasks"], meta, annotations),
-            "filters": {"harness": [[h, HARNESS_NAMES[h]] for h in HARNESS_NAMES if any(e["harness"] == h for e in p["entries"])],
-                        "era": [[k, v] for k, v in ERA_NAMES.items() if any(e["era"] == k for e in p["entries"])]},
+            "filters": {"harness": [[h, HARNESS_NAMES[h]] for h in HARNESS_NAMES if any(e["harness"] == h for e in p["entries"])]},
             "view": {"id": fname, "label": p["label"], "current": True, "current_url": fname},
             "thresholds": th, "method": METHOD,
             "different_route": {"steady_pct": round(100 * build.ROUTE_STEADY_MIN), "location_min": build.ROUTE_LOCATION_MIN}, "score_label": "Quality", "quality_note": QUALITY_NOTE,

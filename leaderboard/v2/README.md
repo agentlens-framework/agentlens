@@ -84,7 +84,7 @@ page and stops if the evidence no longer supports a statement it makes.
 
 ## Preview pages
 
-`build_v2.py` writes two pages with filters by harness and by model era:
+`build_v2.py` writes two pages with a filter by harness:
 
 - **100 tasks:** each model and harness with version 2 runs on every task. Version 1 runs come from the version 1
   setup and are not mixed into a version 2 entry, so GPT-5.3-Codex on OpenHands (53 tasks) appears only in the harness
