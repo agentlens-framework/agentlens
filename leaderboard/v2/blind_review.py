@@ -151,15 +151,17 @@ def evaluate(review: Path, th: dict) -> dict:
     xs = [{**key[s], "rating": mean(v.values()), "ratings": v} for s, v in ratings.items() if len(v) == len(judges)]
     for x in xs:
         x["bad"], x["not_earned"], x["purposeful"] = x["rating"] <= 2.5, x["rating"] <= 3.5, x["rating"] >= 4.5
+        x["sound"] = not x["not_earned"]
     rng = random.Random(0)
-    edges = bands(th)
+    # the score bands the sample was stratified by (its weights), fixed when it was drawn
+    edges = json.loads((review / "design.json").read_text())["edges"]
     out = {"judges": judges, "runs": len(xs), "sampled": len(key), "bands": [], "agreement": {}}
     if len(judges) >= 2:
         a, b = judges[0], judges[1]
         out["agreement"] = {"within_one_point": mean(abs(x["ratings"][a] - x["ratings"][b]) <= 1 for x in xs),
                             "same_label": mean((x["ratings"][a] >= 4) == (x["ratings"][b] >= 4) and
                                                (x["ratings"][a] <= 2) == (x["ratings"][b] <= 2) for x in xs)}
-    names = ["below Lucky cutoff"] + [f"{lo}–{hi}" for lo, hi in zip(edges, edges[1:])] + ["from Ideal cutoff"]
+    names = [f"below {edges[0]}"] + [f"{lo}–{hi}" for lo, hi in zip(edges, edges[1:])] + [f"from {edges[-1]}"]
     for b, name in enumerate(names):
         s = [x for x in xs if x["band"] == b]
         if not s:
@@ -175,8 +177,9 @@ def evaluate(review: Path, th: dict) -> dict:
     out["lucky_cutoff"] = {lab: {**C.band_stats(xs, lambda x, lab=lab: x[lab], lucky_band),
                                  "lr_interval": C.interval(xs, lambda y, lab=lab: C.band_stats(y, lambda x: x[lab], lucky_band)["lr_positive"], rng, 1000)}
                            for lab in ("bad", "not_earned")}
-    out["ideal_cutoff"] = {**C.band_stats(xs, lambda x: x["purposeful"], ideal_band),
-                           "lr_interval": C.interval(xs, lambda y: C.band_stats(y, lambda x: x["purposeful"], ideal_band)["lr_positive"], rng, 1000)}
+    out["ideal_cutoff"] = {lab: {**C.band_stats(xs, lambda x, lab=lab: x[lab], ideal_band),
+                                 "lr_interval": C.interval(xs, lambda y, lab=lab: C.band_stats(y, lambda x: x[lab], ideal_band)["lr_positive"], rng, 1000)}
+                           for lab in ("sound", "purposeful")}
     out["auroc"] = {"not_earned": [C.auroc(xs, lambda x: x["not_earned"], True),
                                    *C.interval(xs, lambda y: C.auroc(y, lambda x: x["not_earned"], True), rng, 500)],
                     "purposeful": [C.auroc(xs, lambda x: x["purposeful"], False),
@@ -192,6 +195,23 @@ def evaluate(review: Path, th: dict) -> dict:
     return out
 
 
+def write_runs(review: Path, path: Path) -> None:
+    """Each reviewed run's score, weight and the judges' ratings (no transcripts), for cutoffs.py."""
+    key = {s["sample_id"]: s for s in json.loads((review / "key.json").read_text())}
+    ratings = defaultdict(dict)
+    for f in glob.glob(str(review / "labels" / "*" / "*.json")):
+        for x in json.loads(Path(f).read_text()):
+            ratings[x["sample_id"]][Path(f).parent.name] = x["score"]
+    judges = sorted({j for v in ratings.values() for j in v})
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["sample_id", "run", "task", "model", "harness", "q", "band", "w", *judges])
+        for sid in sorted(key):
+            s = key[sid]
+            w.writerow([sid, s["run"], s["task"], s["model"], s["harness"], s["q"], s["band"], round(s["w"], 6),
+                        *[ratings[sid].get(j, "") for j in judges]])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["sample", "render", "evaluate"])
@@ -204,6 +224,7 @@ def main() -> None:
     if args.step == "sample":
         picked = sample(args.data, th)
         (review / "key.json").write_text(json.dumps(picked, indent=1) + "\n")
+        (review / "design.json").write_text(json.dumps({"edges": bands(th), "seed": SEED, "tail": TAIL, "middle": MIDDLE}) + "\n")
         counts = defaultdict(int)
         for s in picked:
             counts[s["band"]] += 1
@@ -221,6 +242,7 @@ def main() -> None:
         print(f"rendered {len(key)} runs into {(len(key) + BATCH - 1) // BATCH} batches in {out}")
     else:
         res = evaluate(review, th)
+        write_runs(review, HERE.parent / "results" / "v2_blind_review_runs.csv")
         (HERE.parent / "results" / "v2_blind_review.json").write_text(json.dumps(res, indent=1, default=str) + "\n")
         print(json.dumps(res, indent=1, default=str))
 

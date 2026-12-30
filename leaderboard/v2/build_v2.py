@@ -293,22 +293,24 @@ def pct(x: float) -> str:
 
 
 def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
-    """The "How tiers are set" section, from cutoffs.py (cut) and tier_evidence.py (ev). Each statement it makes is
-    checked against the numbers, so evidence that contradicts one stops the build."""
-    th, t, an = cut["cutoffs"], ev["tiers"], cut["analyses"]
-    lw, lj, ij = an["lucky_wrong_patch"], an["lucky_judged"], an["ideal_judged"]
+    """The "How tiers are set" section, from cutoffs.py (cut), tier_evidence.py (ev) and blind_review.py (review).
+    Each statement it makes is checked against the numbers, so evidence that contradicts one stops the build."""
+    th, t, w = cut["cutoffs"], ev["tiers"], cut["widest"]
     L, I, P = th["lucky_max"], th["ideal_min"], th["partial_fail_min"]
-    held = lw["leave_one_model_out"]["held_out"]
-    ideal_chance = ij["auroc_interval"][0] <= 0.5
+    lw, i1, i2 = w["lucky_wrong_patch"], w["ideal_sound_v1"], w["ideal_sound_v2"]
+
+    def band(x: dict, c) -> dict:
+        return x["bands"][str(c)]
+
+    def folds(x: dict) -> list[float]:
+        return [v for v in x["leave_one_model_out"].values() if v is not None]
     checks = {
-        "the two kinds of Lucky evidence agree": abs(lw["cutoff"] - lj["cutoff"]) <= 2,
-        "the Lucky cutoff is inside both sources' leave-one-model-out ranges":
-            all(x["leave_one_model_out"]["spread"][0] - 0.5 <= L <= x["leave_one_model_out"]["spread"][1] + 0.5 for x in (lw, lj)),
-        "the score's link to unsupported passes holds in at least 95% of task resamples":
-            min(lw["slope_expected_share"], lj["slope_expected_share"]) >= 0.95,
-        "held-out patches below the Lucky cutoff are wrong more often": held["rate_in"] > held["rate_out"],
+        "the Lucky band meets the rule": band(lw, L)["meets"],
+        "the Ideal band meets the rule on both review sets": band(i1, I)["meets"] and band(i2, I)["meets"],
+        "Lucky is the widest band that meets the rule": L == lw["cutoff"],
+        "Ideal is the narrowest cutoff that meets the rule on both sets": I == max(i1["cutoff"], i2["cutoff"]),
         "Lucky patches are wrong more often than Solid ones": t["Lucky"]["wrong_vs_solid"][1] > 0,
-        "Lucky passes are rated lower than Solid ones": t["Lucky"]["rating_vs_solid"][2] < 0,
+        "Ideal runs are judged sound more often than Solid ones": t["Ideal"]["sound_vs_solid"][1] > 0,
         "Ideal runs are rated higher than Solid ones": t["Ideal"]["rating_vs_solid"][1] > 0,
         "Ideal patches are not shown to be more often correct": t["Ideal"]["wrong_vs_solid"][2] >= 0,
         "Different route is not worse than Solid": t["Different route"]["wrong_vs_solid"][1] <= 0
@@ -316,22 +318,22 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
         "the score separates judged-bad processes": ev["auroc"]["judged_bad"][1] > 0.5,
     }
     if review:
-        rl_ = review["lucky_cutoff"]["not_earned"]
-        checks["on version 2 runs, passes below the Lucky cutoff are more often rated not earned (LR interval above 1)"] = \
-            rl_["lr_interval"][0] > 1
+        checks["on version 2 runs, passes below the Lucky cutoff are more often rated not earned"] = \
+            review["lucky_cutoff"]["not_earned"]["lr_interval"][0] > 1
     failed = [k for k, ok in checks.items() if not ok]
     if failed:
         raise SystemExit("the tier evidence no longer supports: " + "; ".join(failed))
     steady = round(100 * build.ROUTE_STEADY_MIN)
     rules = [
-        ("Ideal", "i", "Pass", f"{I} or more", "Solved much like the known-good runs solve the task."),
-        ("Solid", "s", "Pass", f"{L} to {I}", "A sound way of solving the task."),
+        ("Ideal", "i", "Pass", f"{I} or more", "A sound process: runs that score like this are judged sound, with at most "
+         "minor waste, far more often than other runs."),
+        ("Solid", "s", "Pass", f"{L} to {I}", "A reasonable process that gets there, sometimes with notable waste."),
         ("Different route", "r", "Pass", f"below {L}, changed all the code that a known-good run changed, and the agent "
          f"passes the task in at least {steady}% of its runs", "A reproducible fix in the right place, reached by a route "
          "the known-good runs did not take. It counts as a clean pass."),
-        ("Lucky", "l", "Pass", f"below {L}, otherwise", "A pass the process does not support: the run got there in a weak "
-         "way, and such patches are more often wrong. It does not count as a clean pass."),
-        ("Unlucky fail", "uf", "Fail", f"{I} or more", "Went about the fix well, but the final change was wrong."),
+        ("Lucky", "l", "Pass", f"below {L}, otherwise", "A pass the process does not support: such patches are far more "
+         "often wrong. It does not count as a clean pass."),
+        ("Unlucky fail", "uf", "Fail", f"{I} or more", "Went about the fix soundly, but the final change was wrong."),
         ("Partial-fail", "pf", "Fail", f"{P} to {I}", "Partly on track."),
         ("Off-track", "ot", "Fail", f"below {P}", "Far from how known-good runs solve the task. A task with no runs counts "
          "here."),
@@ -339,39 +341,32 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
     rule_rows = "".join(f'<tr><td><span class="sw {c}"></span> {n}</td><td>{res}</td><td>{rule}</td><td>{m}</td></tr>'
                         for n, c, res, rule, m in rules)
 
-    def fit_row(name: str, what: str, a: dict) -> str:
-        lo, hi = a["leave_one_model_out"]["spread"]
-        return (f'<tr><td>{name}</td><td>{what}</td><td class="num">{a["cutoff"]:.1f}</td><td class="num">{lo:.0f}–{hi:.0f}</td>'
-                f'<td class="num">{a["auroc"]:.2f} <small>({a["auroc_interval"][0]:.2f}–{a["auroc_interval"][1]:.2f})</small></td></tr>')
-    fit_rows = (fit_row("Lucky", "the patch fails a test of the issue", lw)
-                + fit_row("Lucky", "the judges rate the process trial and error or luck", lj)
-                + fit_row("Ideal", "the judges rate the process purposeful and efficient", ij))
+    def fit_row(tier: str, what: str, x: dict, c, side: str) -> str:
+        bb, f = band(x, c), folds(x)
+        return (f'<tr><td>{tier}</td><td>{what}</td><td class="num">{x["runs"]}</td><td class="num">{side} {c}</td>'
+                f'<td class="num">{pct(bb["rate_in"])} vs {pct(bb["rate_out"])}</td>'
+                f'<td class="num">{bb["lr"]:.2f} <small>({bb["lr_interval"][0]:.2f}–{bb["lr_interval"][1]:.2f})</small></td>'
+                f'<td class="num">{min(f):.0f}–{max(f):.0f}</td></tr>')
+    fit_rows = (fit_row("Lucky", "the patch fails a test of the issue (version 1 runs)", lw, L, "below")
+                + fit_row("Ideal", "both judges rate the process sound (version 1 runs)", i1, i1["cutoff"], "from")
+                + fit_row("Ideal", "both judges rate the process sound (version 2 runs)", i2, i2["cutoff"], "from"))
     ev_rows = "".join(
-        f'<tr><td>{k}</td><td class="num">{pct(v["share_of_v1_passes"])}</td>'
+        f'<tr><td>{k}</td><td class="num">{pct(v["share_of_v1_passes"])}</td><td class="num">{pct(v["sound"][0])}</td>'
         f'<td class="num">{v["rating"][0]:.2f} <small>({v["rating"][1]:.1f}–{v["rating"][2]:.1f})</small></td>'
         f'<td class="num">{pct(v["wrong"][0])} <small>({pct(v["wrong"][1])}–{pct(v["wrong"][2])})</small></td>'
         f'<td class="num">{v["judged"]:.0f} · {v["tested"]:.0f}</td></tr>' for k, v in t.items())
     c = ev["cutoffs"]
-    rl, ri, wl = t["Lucky"]["rating_vs_solid"], t["Ideal"]["rating_vs_solid"], t["Lucky"]["wrong_vs_solid"]
+    wl, so = t["Lucky"]["wrong_vs_solid"], t["Ideal"]["sound_vs_solid"]
+    shares = cut["bands"]["band_shares_v2"]
     held_v2 = ""
     if review:
-        rn, ic = review["lucky_cutoff"]["not_earned"], review["ideal_cutoff"]
-        bands = {b["band"]: b for b in review["bands"]}
-        top = bands["from Ideal cutoff"]
-        ideal_ok = ic["lr_interval"][0] > 1
+        rn = review["lucky_cutoff"]["not_earned"]
         held_v2 = f"""
-    <h3>A check on version 2 runs</h3>
-    <p>The cutoffs were then checked on runs they were not fitted on: {review["runs"]} passing version 2 runs of the
-    newer models in both harnesses, drawn across the score range and reviewed blind in the same way (each run weighted
-    back to its share of all passes). Neither judge rated any of them as trial and error, so the check uses the next
-    label down: not earned, where at least one judge rated the process notably inefficient. Passes below {L} were
-    rated not earned {pct(rn["rate_in"])} of the time, against {pct(rn["rate_out"])} for the rest (likelihood ratio
-    {rn["lr_positive"]:.1f}, interval {rn["lr_interval"][0]:.1f}–{rn["lr_interval"][1]:.1f}), so the Lucky cutoff holds on these
-    models and harnesses. {"Runs from " + str(I) + " up were rated purposeful and efficient more often than the rest (likelihood ratio " + f"{ic['lr_positive']:.1f}" + ")." if ideal_ok else "Runs from " + str(I) + " up were rated purposeful and efficient " + pct(top["purposeful"]) + " of the time, against " + pct(ic["rate_out"]) + " for the rest (likelihood ratio " + f"{ic['lr_positive']:.1f}" + ", interval " + f"{ic['lr_interval'][0]:.1f}–{ic['lr_interval'][1]:.1f}" + "), which does not confirm the Ideal cutoff on these runs."}</p>
-    <p>The judges are two Claude models (Opus and Sonnet). At the same score they rate the runs of Claude models higher
-    than those of GPT models, so the judge-based numbers may lean toward Claude models; the ranking does not use
-    them.</p>"""
-    dr = t["Different route"]
+    <p>The Lucky cutoff was fitted on version 1 runs only, so the version 2 review also checks it on other models and
+    both harnesses. Neither judge rated any version 2 pass as trial and error, so the check uses the next label down,
+    not earned (at least one judge rated the process notably wasteful): passes below {L} were rated not earned
+    {pct(rn["rate_in"])} of the time, against {pct(rn["rate_out"])} for the rest (likelihood ratio
+    {rn["lr_positive"]:.1f}, interval {rn["lr_interval"][0]:.1f}–{rn["lr_interval"][1]:.1f}).</p>"""
     return f"""<section class="narrow" id="tiers-how">
     <h2>How tiers are set</h2>
     <p>Every run gets one tier, from whether it passed the task's tests and from its quality score averaged over the
@@ -381,46 +376,44 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> str:
       <th scope="col">Quality score</th><th scope="col">What it means</th></tr></thead><tbody>{rule_rows}</tbody></table>
     </div>
     <p>The Lucky cutoff decides the ranking, since the table counts every pass that is not Lucky. The Ideal cutoff
-    only describes a model, in its tier mix and its Unlucky fails.</p>
+    describes a model, in its tier mix and its Unlucky fails. Of the version 2 passes, {pct(shares[2])} score {I} or
+    more, {pct(shares[1])} score {L} to {I}, and {pct(shares[0])} score below {L}.</p>
     <h3>The cutoffs</h3>
-    <p>Each cutoff is where a score becomes at least twice as common among runs that have the property the tier
-    claims as among runs that do not: a likelihood ratio of 2, the usual lower bound for evidence that changes a
-    judgement. The chance of the property is fitted as a smooth (logistic) function of the score, so nothing is tuned
-    but that curve's two parameters.</p>
-    <p>The evidence comes from the version 1 runs ({c["models"]} models), which have checks that do not depend on the
-    score: a blind review, in which two judges who saw neither the model nor the score rated how purposeful and
-    efficient the process was in {c["judged_runs"]} passing runs, and differential tests written from the issue and the
-    official fix by two model families ({ev["tested_patches"]} passing patches on {ev["tested_tasks"]} tasks).</p>
+    <p>Each tier is as wide as the evidence allows. Its cutoff gives the widest band in which being in the tier is at
+    least twice as likely for runs that have the tier's property as for runs that do not (a likelihood ratio of 2, the
+    usual lower bound for evidence that changes a judgement), with a 95% interval, resampling tasks, above 1.</p>
+    <p>Lucky's property is an unsupported pass: the patch fails a test of the issue's behaviour that the official fix
+    passes, under either of two sets of tests written from the issue and the official fix by two model families.
+    Ideal's property is a sound process: both judges of a blind review rate it at least 4 of 5 (sound, with at most
+    minor waste). The judges, two Claude models (Opus and Sonnet), saw neither the model nor the score. Ideal must meet
+    the rule on both review sets, the version 1 runs ({c["models"]} older models) and a sample of version 2 runs, each
+    weighted back to its share of all passes.</p>
     <div class="task-wrap">
-      <table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th>
-      <th scope="col" class="num">Cutoff</th><th scope="col" class="num">Fitted without each model</th>
-      <th scope="col" class="num">AUROC</th></tr></thead><tbody>{fit_rows}</tbody></table>
+      <table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th><th scope="col" class="num">Runs</th>
+      <th scope="col" class="num">Widest band</th><th scope="col" class="num">In the band vs the rest</th>
+      <th scope="col" class="num">Likelihood ratio</th><th scope="col" class="num">Fitted without each model</th></tr></thead>
+      <tbody>{fit_rows}</tbody></table>
     </div>
-    <p><strong>Lucky is below {L}.</strong> Both kinds of evidence put it there, each judge and each test set alone
-    give the same within a few points, and fitted without any one model it stays within the range shown. On the runs
-    of the models left out of each fit, patches below the cutoff are wrong {pct(held["rate_in"])} of the time, against
-    {pct(held["rate_out"])} above it.</p>
-    <p><strong>Ideal is from {I}.</strong> {"Its evidence is weaker: the score separates the judges' top-rated runs from the rest only modestly, and the interval of that separation includes chance." if ideal_chance else "The score separates the judges' top-rated runs from the rest."}
-    Most passing runs are Solid, because the score tells the best and the weakest passes apart from the rest, not finer
-    grades in between.</p>
-    {held_v2}
+    <p><strong>Lucky is below {L}</strong>, the widest band of the test evidence. <strong>Ideal is from {I}</strong>,
+    the higher of the two review sets' cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff
+    stays within the range shown.</p>{held_v2}
+    <p>At the same score, the judges rate the runs of Claude models higher than those of GPT models, so the judge-based
+    numbers may lean toward Claude models. The ranking does not use them.</p>
     <h3>What the tiers mean in practice</h3>
-    <p>On the same version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the
-    judged and tested runs behind each row.</p>
+    <p>On the version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged and
+    tested runs behind each row.</p>
     <div class="task-wrap">
       <table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="num">Share of passes</th>
-      <th scope="col" class="num">Judge rating (1–5)</th><th scope="col" class="num">Wrong patches</th>
-      <th scope="col" class="num">Runs</th></tr></thead><tbody>{ev_rows}</tbody></table>
+      <th scope="col" class="num">Judged sound</th><th scope="col" class="num">Judge rating (1–5)</th>
+      <th scope="col" class="num">Wrong patches</th><th scope="col" class="num">Runs</th></tr></thead><tbody>{ev_rows}</tbody></table>
     </div>
     <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges rated
     bad from the rest well (AUROC {ev["auroc"]["judged_bad"][0]:.2f}), but wrong patches from correct ones only weakly
-    (AUROC {ev["auroc"]["wrong_patch"][0]:.2f}). Ideal runs are rated higher than Solid ones ({ri[0]:+.2f}, interval
-    {ri[1]:+.2f} to {ri[2]:+.2f}), but their patches are not shown to be more often correct. Lucky passes are rated lower
-    ({rl[0]:+.2f}, interval {rl[1]:+.2f} to {rl[2]:+.2f}) and their patches are wrong far more often ({100 * wl[0]:.0f}
-    points more, interval {100 * wl[1]:.0f} to {100 * wl[2]:.0f}), which is why they do not count as clean passes.
-    Different route passes are no worse than Solid ones on either count ({dr["wrong"][0] * dr["tested"]:.0f} of
-    {dr["tested"]:.0f} tested patches wrong; their rating difference is within the interval), so they count as clean
-    passes; they are few, so these numbers are rough.</p>
+    (AUROC {ev["auroc"]["wrong_patch"][0]:.2f}). Ideal runs are judged sound far more often than Solid ones
+    ({100 * so[0]:.0f} points more, interval {100 * so[1]:.0f} to {100 * so[2]:.0f}), but their patches are not shown to
+    be more often correct. Lucky passes' patches are wrong far more often ({100 * wl[0]:.0f} points more, interval
+    {100 * wl[1]:.0f} to {100 * wl[2]:.0f}), which is why they do not count as clean passes. Different route passes are no
+    worse than Solid ones on either count, so they count as clean passes.</p>
   </section>"""
 
 

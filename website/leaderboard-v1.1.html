@@ -450,6 +450,9 @@ AgentLens leaderboard, Version 1.3 · 235 runs on 47 tasks · clean pass rate 50
       DR.steady_pct + "% of its runs. A reproducible fix in the right place, reached by a route the known-good runs did not take. It counts as a clean pass.";
     TIP.lucky_tier = "Passes the tests, but with a quality score below " + T.lucky_max + ", and is not a Different route. The process does not support the pass: the run got there in a weak way, and such patches are more often wrong. It does not count as a clean pass.";
     TIP.lucky = "Share of passing runs that are Lucky: the tests pass, but the process does not support the pass.";
+    TIP.ideal = "Passes the tests, with a quality score of " + T.ideal_min + " or more: a sound process. Runs that score like this are judged sound, with at most minor waste, far more often than other runs.";
+    TIP.solid = "Passes the tests, with a quality score from " + T.lucky_max + " to " + T.ideal_min + ": a reasonable process that gets there, sometimes with notable waste.";
+    TIP.unlucky_tier = "Fails the tests, but with a quality score of " + T.ideal_min + " or more: the run went about the fix soundly, but its final change was wrong.";
     document.getElementById("mix-dd").textContent = "Share of passing runs that are Ideal, Solid, Different route, or Lucky (see How tiers are set).";
     document.getElementById("lucky-dd").textContent = "Share of passing runs that are Lucky: a pass that the process does not support.";
   }

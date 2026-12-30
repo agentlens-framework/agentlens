@@ -146,34 +146,41 @@ class Invariants(unittest.TestCase):
 
 
 class TierEvidenceChecks(unittest.TestCase):
-    def inputs(self, dr_wrong=(-0.01, -0.09, 0.1), lucky_cut=61) -> tuple[dict, dict]:
-        def tier(w, r, wvs=None, rvs=None):
-            return {"rating": [r, r - 0.3, r + 0.3], "wrong": [w, w / 2, min(1, w * 1.5)], "share_of_v1_passes": 0.05,
-                    "judged": 12, "tested": 30, **({} if wvs is None else {"wrong_vs_solid": list(wvs), "rating_vs_solid": list(rvs)})}
+    def inputs(self, dr_wrong=(0.02, -0.07, 0.16), lucky_cut=65) -> tuple[dict, dict]:
+        def tier(w, r, vs=None):
+            return {"rating": [r, r - 0.3, r + 0.3], "wrong": [w, w / 2, min(1, w * 1.5)], "sound": [0.6, 0.5, 0.7],
+                    "share_of_v1_passes": 0.1, "judged": 12, "tested": 30, **(vs or {})}
         ev = {"cutoffs": {"judged_runs": 141, "judged_bad_runs": 15, "models": 8},
               "auroc": {"judged_bad": [0.78, 0.66, 0.87], "wrong_patch": [0.6, 0.48, 0.71]},
               "tested_patches": 848, "tested_tasks": 36,
-              "tiers": {"Ideal": tier(0.1, 4.7, (-0.04, -0.13, 0.13), (0.8, 0.4, 1.3)), "Solid": tier(0.14, 3.9),
-                        "Different route": tier(0.13, 3.3, dr_wrong, (-0.6, -1.6, 0.35)),
-                        "Lucky": tier(0.88, 3.6, (0.74, 0.31, 0.89), (-0.31, -1.39, -0.01))}}
-        def fit(c, lo, hi, auc):
-            return {"cutoff": c, "auroc": auc, "auroc_interval": [auc - 0.12, auc + 0.12], "slope_expected_share": 0.97,
-                    "leave_one_model_out": {"spread": [lo, hi], "held_out": {"rate_in": 0.35, "rate_out": 0.14}}}
-        cut = {"cutoffs": {"lucky_max": lucky_cut, "ideal_min": 82, "partial_fail_min": lucky_cut},
-               "analyses": {"lucky_wrong_patch": fit(61.0, 58.3, 63.8, 0.6), "lucky_judged": fit(60.9, 57.6, 64.1, 0.78),
-                            "ideal_judged": fit(81.6, 78.0, 85.0, 0.63)}}
+              "tiers": {"Ideal": tier(0.1, 4.6, {"wrong_vs_solid": [-0.05, -0.14, 0.02], "rating_vs_solid": [0.9, 0.5, 1.4],
+                                                  "sound_vs_solid": [0.6, 0.4, 0.8]}),
+                        "Solid": tier(0.15, 3.7),
+                        "Different route": tier(0.18, 4.2, {"wrong_vs_solid": list(dr_wrong), "rating_vs_solid": [0.5, -0.6, 1.0],
+                                                            "sound_vs_solid": [0.3, -0.1, 0.5]}),
+                        "Lucky": tier(0.77, 3.6, {"wrong_vs_solid": [0.62, 0.23, 0.81], "rating_vs_solid": [-0.07, -0.9, 0.36],
+                                                  "sound_vs_solid": [0.07, -0.2, 0.27]})}}
+
+        def study(cutoff, meets_from, low):
+            bands = {str(c): {"meets": (c <= meets_from) if low else (c >= meets_from), "n_in": 50, "rate_in": 0.3,
+                              "rate_out": 0.14, "lr": 2.4, "lr_interval": [1.1, 5.0]} for c in range(50, 91)}
+            return {"cutoff": cutoff, "runs": 300, "bands": bands, "leave_one_model_out": {"a": cutoff - 1, "b": cutoff + 1}}
+        cut = {"cutoffs": {"lucky_max": lucky_cut, "ideal_min": 76, "partial_fail_min": lucky_cut},
+               "widest": {"lucky_wrong_patch": study(65, 65, True), "ideal_sound_v1": study(73, 73, False),
+                          "ideal_sound_v2": study(76, 76, False)},
+               "bands": {"band_shares_v2": [0.04, 0.69, 0.27]}}
         return ev, cut
 
     def test_supported_evidence_builds(self):
         html = build_v2.tiers_section(*self.inputs())
         self.assertIn("How tiers are set", html)
-        self.assertIn("below 61", html)
+        self.assertIn("below 65", html)
 
     def test_contradicting_evidence_stops_the_build(self):
         with self.assertRaises(SystemExit):     # Different route patches clearly more often wrong than Solid ones
             build_v2.tiers_section(*self.inputs(dr_wrong=(0.2, 0.05, 0.4)))
-        with self.assertRaises(SystemExit):     # a Lucky cutoff outside where the evidence puts it
-            build_v2.tiers_section(*self.inputs(lucky_cut=70))
+        with self.assertRaises(SystemExit):     # a Lucky cutoff that is not the widest band meeting the rule
+            build_v2.tiers_section(*self.inputs(lucky_cut=61))
 
 
 if __name__ == "__main__":

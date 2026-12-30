@@ -142,7 +142,7 @@ def load(scores: Path, validation: Path, th: dict | None = None) -> dict:
         if len(ratings[sid]) == 2 and k["trajectory_id"] in runs:
             rating = mean(ratings[sid].values())
             judged.append({**runs[k["trajectory_id"]], "stratum": k["tier_v11"], "rating": rating,
-                           "ratings": dict(ratings[sid]), "bad": rating <= 2.5})
+                           "ratings": dict(ratings[sid]), "bad": rating <= 2.5, "sound": rating >= 4})
     sampled = defaultdict(int)
     for x in judged:
         sampled[x["stratum"]] += 1
@@ -192,6 +192,7 @@ def main() -> None:
             "judged": round(sum(x["tiers"][t] for x in judged), 1),
             "rating": [rate(judged, t, "rating", "w"), *boot(judged, lambda xs: rate(xs, t, "rating", "w"), rng)],
             "judged_bad": [rate(judged, t, "bad", "w"), *boot(judged, lambda xs: rate(xs, t, "bad", "w"), rng)],
+            "sound": [rate(judged, t, "sound", "w"), *boot(judged, lambda xs: rate(xs, t, "sound", "w"), rng)],
             "tested": round(sum(x["tiers"][t] for x in tested), 1),
             "wrong": [rate(tested, t, "wrong"), *boot(tested, lambda xs: rate(xs, t, "wrong"), rng)],
             "wrong_g": rate(tested, t, "wrong_g"), "wrong_c": rate(tested, t, "wrong_c"),
@@ -200,7 +201,7 @@ def main() -> None:
     # differences against Solid, resampling tasks together, so the two rates move with the same tasks
     for t in ("Ideal", "Different route", "Lucky"):
         for name, label, items, w in (("wrong", "wrong", tested, ""), ("judged_bad", "bad", judged, "w"),
-                                      ("rating", "rating", judged, "w")):
+                                      ("rating", "rating", judged, "w"), ("sound", "sound", judged, "w")):
             diff = lambda xs, t=t, label=label, w=w: rate(xs, t, label, w) - rate(xs, "Solid", label, w)  # noqa: E731
             out["tiers"][t][f"{name}_vs_solid"] = [diff(items), *boot(items, diff, rng)]
     args.out.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")

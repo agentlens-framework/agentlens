@@ -52,14 +52,16 @@ pieces of one chained command (`intent._same_action`).
 ## Tiers
 
 Each run gets one tier, from whether it passed and from its quality score averaged over the five draws (for Different
-route, its best edit location over the draws). One scale serves passes and fails: two cutoffs, Lucky (61) and Ideal
-(82), with Partial-fail from the Lucky cutoff.
+route, its best edit location over the draws). One scale serves passes and fails: two cutoffs, Lucky (65) and Ideal
+(76), with Partial-fail from the Lucky cutoff.
 
-`cutoffs.py` sets each cutoff where the score's likelihood ratio for the tier's evidence reaches 2, from a logistic fit
-of that evidence on the score (judged runs weighted to the real tier sizes): Lucky from wrong patches (61.0) and from
-runs judged trial and error (60.9), Ideal from runs judged purposeful and efficient (81.6). It checks the cutoffs on
-held-out models, on each judge and test set and each draw, and reports AUROC, relative risks and likelihood ratios with
-intervals over tasks. Only the Lucky cutoff affects the ranking; the Ideal evidence is weaker.
+`cutoffs.py` makes each tier as wide as the evidence allows: the widest band whose membership is at least twice as
+likely for runs with the tier's property as for runs without it (likelihood ratio of the band at least 2, 95% interval
+over task resamples above 1). Lucky's property is an unsupported pass (the patch fails an issue test of either
+differential test set; 848 version 1 patches): below 65. Ideal's is a sound process (both blind judges rate it at least
+4 of 5), on the version 1 review (141 runs: 73) and the version 2 review (301 runs, `blind_review.py`: 76); Ideal must
+meet the rule on both, so it starts at 76. Each cutoff is also fitted without each model. Only the Lucky cutoff affects
+the ranking.
 
 | Tier | Tests | Quality score |
 |---|---|---|

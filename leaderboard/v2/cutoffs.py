@@ -1,32 +1,22 @@
 """Where the tier cutoffs go, from evidence that does not depend on the score, and how firmly that evidence fixes them.
 
-The evidence is on the older models' version 1 runs scored under version 2 (tier_evidence.load):
-  Ideal   the blind judges rate the process "purposeful and efficient" (mean rating 4.5 or more: one judge gave 5
-          and the other at least 4)
-  Lucky   the pass is unsupported: the patch fails an issue test of either differential test set (wrong patch), or
-          the judges rate the process "trial and error or luck" (mean rating 2.5 or less)
+Each tier makes a claim, and each claim has evidence that does not depend on the score:
+  Lucky   the pass is unsupported: its patch fails a test of the issue's behaviour (differential tests written from
+          the issue and the official fix by two model families; a patch is wrong under either set); 848 passing
+          patches of the version 1 runs
+  Ideal   the process is sound: both blind judges rate it at least 4 ("sound, with at most minor waste"; mean rating
+          4 or more); 141 version 1 runs (weighted back to the real tier sizes) and 301 version 2 runs (weighted
+          back to their score bands, blind_review.py)
 
-Primary rule (likelihood ratio 2). The chance of the label is modelled as a logistic function of the run's score
-(two parameters, judged runs weighted back to the real tier sizes). A cutoff is where the score becomes twice as
-common among runs with the label as among runs without it: the local likelihood ratio
-    LR(s) = odds(label | s) / odds(label)
-reaches 2 (below the Lucky cutoff LR > 2 for an unsupported pass; from the Ideal cutoff up LR >= 2 for a purposeful
-process). An LR of 2 is the usual lower bound for evidence that shifts a judgement (Jaeschke, Guyatt and Sackett,
-JAMA 1994). The rule does not depend on how common the label is, and the only fitted quantities are the two
-logistic parameters, so it does not chase a noisy optimum.
+Rule (widest band). Each tier is as wide as the evidence allows: its cutoff gives the widest band whose membership is
+at least twice as likely among runs with the claimed property as among runs without it (likelihood ratio of the band,
+sensitivity / (1 - specificity), of at least 2, the usual lower bound for evidence that shifts a judgement; Jaeschke,
+Guyatt and Sackett, JAMA 1994), with its 95% interval over task resamples above 1. The Ideal cutoff must meet the rule
+on both review sets, so it is the higher of the two. Partial-fail starts at the Lucky cutoff (one scale for passes
+and fails).
 
-Comparisons: the maximum-likelihood change point (one rate below, another from the cutoff up, at least 10% of runs
-on each side) and Youden's J (largest sensitivity + specificity - 1).
-
-Checks:
-  intervals          2,000 resamples of tasks
-  other models       leave one model out: fit on the other models' runs, apply to the held-out model's runs, and pool
-                     the held-out results (the cutoff must work on runs it was not fitted on)
-  label sources      each judge alone, each differential test set alone
-  reference draws    each of the five draws' scores instead of their mean
-  calibration        observed against fitted rates by score band
-  strength           AUROC of the score; at the cutoffs: rates per band, relative risk with interval, likelihood
-                     ratios, Fisher's exact test (differential tests), and a trend test over the three bands
+Also reported: the score where a single run's (local) likelihood ratio reaches 2 from a logistic fit, the
+maximum-likelihood change point and Youden's J; each cutoff fitted without each model; AUROC; calibration by band.
 
 Usage (standard library only):
     python leaderboard/v2/cutoffs.py [--out results/v2_cutoffs.json]
@@ -186,7 +176,50 @@ def band_stats(xs: list[dict], lab, flag) -> dict:
     spec = (w(out) - wl(out)) / (w(xs) - wl(xs))
     return {"n_in": len(inn), "n_out": len(out), "rate_in": r_in, "rate_out": r_out,
             "relative_risk": r_in / r_out if r_out else nan, "sensitivity": sens, "specificity": spec,
-            "lr_positive": sens / (1 - spec) if spec < 1 else nan, "lr_negative": (1 - sens) / spec}
+            "lr_positive": sens / (1 - spec) if spec < 1 else nan, "lr_negative": (1 - sens) / spec if spec else nan}
+
+
+def band_meets(xs: list[dict], lab, cut: float, low: bool, rng: random.Random, n: int = 1000) -> tuple[bool, dict]:
+    """Whether the band below (low) or from the cutoff meets the rule; with the band's statistics and LR interval."""
+    flag = (lambda x: x["q"] < cut) if low else (lambda x: x["q"] >= cut)
+    st = band_stats(xs, lab, flag)
+    if st["lr_positive"] != st["lr_positive"] or st["n_in"] < 5:
+        return False, {**st, "lr_interval": [float("nan")] * 2}
+    ci = interval(xs, lambda s: band_stats(s, lab, flag)["lr_positive"], rng, n)
+    return st["lr_positive"] >= LR_MIN and ci[0] > 1, {**st, "lr_interval": ci}
+
+
+GRID = range(50, 91)
+
+
+def widest(xs: list[dict], lab, low: bool, rng: random.Random, n: int = 1000) -> float | None:
+    """The cutoff of the widest band that meets the rule (None if none does)."""
+    ok = [c for c in GRID if band_meets(xs, lab, c, low, rng, n)[0]]
+    return (max(ok) if low else min(ok)) if ok else None
+
+
+def widest_study(xs: list[dict], lab, low: bool, rng: random.Random) -> dict:
+    cut = widest(xs, lab, low, rng)
+    table = {}
+    for c in GRID:
+        ok, st = band_meets(xs, lab, c, low, rng)
+        table[c] = {"meets": ok, "n_in": st["n_in"], "rate_in": st["rate_in"], "rate_out": st["rate_out"],
+                    "lr": st["lr_positive"], "lr_interval": st["lr_interval"]}
+    folds = {m: widest([x for x in xs if x["model"] != m], lab, low, rng, 400) for m in sorted({x["model"] for x in xs})}
+    return {"cutoff": cut, "runs": len(xs), "positives": sum(bool(lab(x)) for x in xs), "prevalence": prevalence(xs, lab),
+            "bands": table, "leave_one_model_out": folds,
+            "auroc": auroc(xs, lab, low), "auroc_interval": interval(xs, lambda s: auroc(s, lab, low), rng, 500)}
+
+
+def review_runs(path: Path) -> list[dict]:
+    """The blind review of version 2 runs (blind_review.py), one row per run with its mean rating."""
+    import csv
+    with path.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    judges = [k for k in rows[0] if k not in ("sample_id", "run", "task", "model", "harness", "q", "band", "w")]
+    return [{"run": r["run"], "task": r["task"], "model": r["model"], "harness": r["harness"], "q": float(r["q"]),
+             "w": float(r["w"]), "rating": sum(float(r[j]) for j in judges) / len(judges)}
+            for r in rows if all(r[j] != "" for j in judges)]
 
 
 # ---------- analysis ----------
@@ -232,6 +265,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
     ap.add_argument("--validation", type=Path, default=HERE.parent / "v2_research" / "validation")
+    ap.add_argument("--review", type=Path, default=HERE.parent / "results" / "v2_blind_review_runs.csv")
     ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json")
     args = ap.parse_args()
     d = tier_evidence.load(args.scores, args.validation)
@@ -261,10 +295,15 @@ def main() -> None:
             ys = [{**x, "q": x["q_draws"][seed]} for x in xs if seed in x["q_draws"]]
             rob[f"draw {seed}"] = lr_cutoff(ys, lab, low)
         out["analyses"][k]["robustness"] = rob
-    # the cutoffs: Lucky from the two kinds of unsupported-pass evidence (their mean), Ideal from the judges, rounded
-    # to whole points; one scale for passes and fails, so Partial-fail starts at the Lucky cutoff
-    lucky = round(median([out["analyses"]["lucky_wrong_patch"]["cutoff"], out["analyses"]["lucky_judged"]["cutoff"]]))
-    ideal = round(out["analyses"]["ideal_judged"]["cutoff"])
+    # the cutoffs (widest band): Lucky from wrong patches; Ideal from sound processes on both review sets
+    v2r = review_runs(args.review)
+    sound = lambda x: x["rating"] >= 4  # noqa: E731
+    out["widest"] = {"lucky_wrong_patch": widest_study(tested, lambda x: x["wrong"], True, rng),
+                     "ideal_sound_v1": widest_study(judged, sound, False, rng),
+                     "ideal_sound_v2": widest_study(v2r, sound, False, rng)}
+    w = out["widest"]
+    lucky = w["lucky_wrong_patch"]["cutoff"]
+    ideal = max(w["ideal_sound_v1"]["cutoff"], w["ideal_sound_v2"]["cutoff"])
     out["cutoffs"] = {"lucky_max": lucky, "ideal_min": ideal, "partial_fail_min": lucky}
     band = lambda q: 0 if q < lucky else 2 if q >= ideal else 1  # noqa: E731
     wrong_by = [(sum(x["wrong"] for x in tested if band(x["q"]) == b), sum(band(x["q"]) == b for x in tested)) for b in (0, 1, 2)]
