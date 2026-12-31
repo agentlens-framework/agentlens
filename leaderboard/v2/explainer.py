@@ -56,9 +56,7 @@ def build(page: str, th: dict, models: list[str], evidence: str, steady_pct: int
     page = swap(page, "For example, Claude Opus 4.6's references come from the other 7 models only. On two tasks that "
                       "only one other model solved, 7 runs of Opus 4.5 and Sonnet 4.5 have to use a fallback reference "
                       "that includes their own model's runs.",
-                f"For example, {scored_model}'s references never include its own runs, in either harness. On the few "
-                "tasks where fewer than two runs of other models pass, a fallback reference includes the model's own "
-                "runs, and the model's details say how many runs this affects.")
+                f"For example, {scored_model}'s references never include its own runs, in either harness.")
     page = swap(page, "It is scored against each model's set in turn (one model left out each time; 7 sets on a few "
                       "tasks), and the scores are averaged.",
                 "Its references come from every model on the table, drawn by the same rules.")

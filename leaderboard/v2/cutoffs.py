@@ -2,7 +2,7 @@
 
 Each tier makes a claim, and each claim has evidence that does not depend on the score:
   Lucky   the pass is unsupported: its patch fails a test of the issue's behaviour (differential tests written from
-          the issue and the official fix by two model families; a patch is wrong under either set); 848 passing
+          the issue and the official fix by two state-of-the-art models; a patch is wrong under either set); 848 passing
           patches of the version 1 runs
   Ideal   the process is sound: both blind judges rate it at least 4 ("sound, with at most minor waste"; mean rating
           4 or more); 141 version 1 runs (weighted back to the real tier sizes) and 301 version 2 runs (weighted
