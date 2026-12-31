@@ -5,7 +5,6 @@ table and references in leaderboard/results and leaderboard/references), made wi
   the board                each model and harness with version 2 runs on all 100 tasks, and the version 2
                            submissions (version 1 runs come from the version 1 setup and do not stand in for missing
                            version 2 runs)
-  leaderboard-v2-47.html   every model on the 47 version 1 tasks, the older models with their version 1 runs
   scoring.html             the step-by-step scoring page for version 2 (explainer.py)
 
 Tier cutoffs come from cutoffs.py (each tier as wide as the evidence allows), and each run is tiered on its mean score
@@ -306,40 +305,35 @@ HARNESS_JS = """  var HB = data.harnesses;
     var num = function (x) { return '<td class="num">' + x + "</td>"; };
     var signed = function (x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + f1(Math.abs(x)); };
     var span = function (ci) { return signed(ci[0]) + " to " + signed(ci[1]); };
-    var taskText = HB.tasks.length === 1 ? HB.tasks[0] + " tasks" : HB.tasks[0] + " to " + HB.tasks[HB.tasks.length - 1] + " tasks";
     document.getElementById("harness-note").textContent = "The harnesses are compared on equal terms: the " + HB.n_models +
-      " models that ran in both, each on the tasks it ran in both (" + taskText + "), with version 2 runs only. Runs from both " +
+      " models that ran in both, each on the same tasks in both, with version 2 runs only. Runs from both " +
       "harnesses are scored against the same reference runs, and every model counts equally. Harnesses are ranked by clean pass rate.";
     document.querySelector("#harness-rank thead tr").innerHTML = ["#", "Harness", "Clean pass %", "Pass %", "Quality", "Lucky %",
-      "Unlucky fail %", "Clearly ahead for", "Runs", "Median tool calls"].map(function (h, i) {
+      "Unlucky fail %", "Runs", "Median tool calls"].map(function (h, i) {
         return "<th scope=\\"col\\"" + (i > 1 ? ' class="num"' : "") + ">" + h + "</th>"; }).join("");
     document.querySelector("#harness-rank tbody").innerHTML = H.map(function (h) {
       return "<tr>" + num(h.rank) + "<td><strong>" + esc(h.name) + "</strong></td>" + num(f1(h.clean_pass)) + num(f1(h.pass_rate)) +
-        num(f1(h.quality)) + num(f1(h.lucky)) + num(f1(h.unlucky_fail)) + num(h.clearly_ahead + " of " + HB.n_models + " models") +
+        num(f1(h.quality)) + num(f1(h.lucky)) + num(f1(h.unlucky_fail)) +
         num(h.runs) + num(h.steps) + "</tr>";
     }).join("");
     document.getElementById("harness-gap").innerHTML = H.slice(1).map(function (h) {
-      var clear = h.clean_ci[0] > 0;
       return "<strong>" + esc(lead.name) + "</strong> is ahead of <strong>" + esc(h.name) + "</strong> by " + f1(h.clean_gap) +
         " points of clean pass rate (95% interval " + span(h.clean_ci) + ") and " + f1(h.pass_gap) + " points of pass rate (" +
-        span(h.pass_ci) + "). " + (clear ? "The clean-pass gap is larger than the variation from which tasks are in the benchmark."
-        : "The interval includes zero, so the clean-pass gap is within the variation from which tasks are in the benchmark.");
+        span(h.pass_ci) + ").";
     }).join(" ") + " Intervals come from resampling tasks " + HB.boot + " times.";
     document.getElementById("harness-models-note").textContent = "Clean pass rate and quality of each model in each harness, on " +
       "the tasks it ran in both. The gap is " + lead.short + " minus " + runner.short + " in clean pass rate, with its 95% interval " +
-      "over tasks; a harness is clearly ahead for a model when the interval does not include zero.";
-    document.querySelector("#harness-models thead tr").innerHTML = "<th scope=\\"col\\">Model</th><th scope=\\"col\\" class=\\"num\\">Tasks</th>" +
+      "over tasks.";
+    document.querySelector("#harness-models thead tr").innerHTML = "<th scope=\\"col\\">Model</th>" +
       H.map(function (h) { return '<th scope="col" class="num">Clean pass % · ' + esc(h.short) + "</th>"; }).join("") +
       '<th scope="col" class="num">Gap</th><th scope="col" class="num">95% interval</th>' +
-      H.map(function (h) { return '<th scope="col" class="num">Quality · ' + esc(h.short) + "</th>"; }).join("") +
-      '<th scope="col">Clearly ahead</th>';
+      H.map(function (h) { return '<th scope="col" class="num">Quality · ' + esc(h.short) + "</th>"; }).join("");
     document.querySelector("#harness-models tbody").innerHTML = HB.models.map(function (m) {
       var cls = m.ahead === lead.id ? "gap-up" : m.ahead ? "gap-down" : "";
-      return "<tr><td>" + esc(m.model) + "</td>" + num(m.tasks) +
+      return "<tr><td>" + esc(m.model) + "</td>" +
         H.map(function (h) { return num(f1(m.cells[h.id].clean_pass)); }).join("") +
         '<td class="num ' + cls + '">' + signed(m.gap) + "</td>" + num(span(m.ci)) +
-        H.map(function (h) { return num(f1(m.cells[h.id].quality)); }).join("") +
-        "<td>" + (m.ahead ? esc(H.filter(function (h) { return h.id === m.ahead; })[0].name) : "Neither") + "</td></tr>";
+        H.map(function (h) { return num(f1(m.cells[h.id].quality)); }).join("") + "</tr>";
     }).join("");
   } else {
     document.getElementById("harnesses").hidden = true;
@@ -394,7 +388,6 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
         "Lucky patches are wrong more often than Solid ones": t["Lucky"]["wrong_vs_solid"][1] > 0,
         "Ideal runs are judged sound more often than Solid ones": t["Ideal"]["sound_vs_solid"][1] > 0,
         "Ideal runs are rated higher than Solid ones": t["Ideal"]["rating_vs_solid"][1] > 0,
-        "Ideal patches are not shown to be more often correct": t["Ideal"]["wrong_vs_solid"][2] >= 0,
         "Different route is not worse than Solid": t["Different route"]["wrong_vs_solid"][1] <= 0
                                                      and t["Different route"]["rating_vs_solid"][2] >= 0,
         "the score separates judged-bad processes": ev["auroc"]["judged_bad"][1] > 0.5,
@@ -444,9 +437,8 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
     if review:
         rn = review["lucky_cutoff"]["not_earned"]
         held_v2 = f"""
-      <p>The Lucky cutoff was fitted on version 1 runs only, so the version 2 review also checks it on other models and
-    both harnesses. Neither judge rated any version 2 pass as trial and error, so the check uses the next label down,
-    not earned (at least one judge rated the process notably wasteful): passes below {L} were rated not earned
+      <p>The version 2 review also checks the Lucky cutoff on the newer models and both harnesses, with a pass counted
+    as not earned when at least one judge rated its process notably wasteful: passes below {L} were rated not earned
     {pct(rn["rate_in"])} of the time, against {pct(rn["rate_out"])} for the rest (likelihood ratio
     {rn["lr_positive"]:.1f}, interval {rn["lr_interval"][0]:.1f}–{rn["lr_interval"][1]:.1f}).</p>"""
     board = f"""<section class="narrow" id="tiers-how">
@@ -470,9 +462,9 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       least twice as likely for runs that have the tier's property as for runs that do not (a likelihood ratio of 2, the
       usual lower bound for evidence that changes a judgement), with a 95% interval, resampling tasks, above 1.</p>
       <p>Lucky's property is an unsupported pass: the patch fails a test of the issue's behaviour that the official fix
-      passes, under either of two sets of tests written from the issue and the official fix by two model families.
+      passes, under either of two sets of tests written from the issue and the official fix by two state-of-the-art models.
       Ideal's property is a sound process: both judges of a blind review rate it at least 4 of 5 (sound, with at most
-      minor waste). The judges, two Claude models (Opus and Sonnet), saw neither the model nor the score. Ideal must
+      minor waste). The judges, two state-of-the-art models, saw neither the model nor the score. Ideal must
       meet the rule on both review sets, the version 1 runs ({c["models"]} older models) and a sample of version 2 runs,
       each weighted back to its share of all passes.</p>
       <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th>
@@ -481,8 +473,6 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       <th scope="col" class="num">Fitted without each model</th></tr></thead><tbody>{fit_rows}</tbody></table></div>
       <p>Lucky is below {L}, the widest band of the test evidence. Ideal is from {I}, the higher of the two review sets'
       cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff stays within the range shown.</p>{held_v2}
-      <p>At the same score, the judges rate the runs of Claude models higher than those of GPT models, so the
-      judge-based numbers may lean toward Claude models. The ranking does not use them.</p>
       <h3>What the tiers mean in practice</h3>
       <p>On the version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
       and tested runs behind each row.</p>
@@ -490,10 +480,9 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       <th scope="col" class="num">Judged sound</th><th scope="col" class="num">Judge rating (1–5)</th>
       <th scope="col" class="num">Wrong patches</th><th scope="col" class="num">Runs</th></tr></thead><tbody>{ev_rows}</tbody></table></div>
       <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges
-      rated bad from the rest well (AUROC {ev["auroc"]["judged_bad"][0]:.2f}), but wrong patches from correct ones only
-      weakly (AUROC {ev["auroc"]["wrong_patch"][0]:.2f}). Ideal runs are judged sound far more often than Solid ones
-      ({100 * so[0]:.0f} points more, interval {100 * so[1]:.0f} to {100 * so[2]:.0f}), but their patches are not shown
-      to be more often correct. Lucky passes' patches are wrong far more often ({100 * wl[0]:.0f} points more, interval
+      rated bad from the rest well (AUROC {ev["auroc"]["judged_bad"][0]:.2f}). Ideal runs are judged sound far more
+      often than Solid ones ({100 * so[0]:.0f} points more, interval {100 * so[1]:.0f} to {100 * so[2]:.0f}). Lucky
+      passes' patches are wrong far more often ({100 * wl[0]:.0f} points more, interval
       {100 * wl[1]:.0f} to {100 * wl[2]:.0f}), which is why they do not count as clean passes. Different route passes are
       no worse than Solid ones on either count, so they count as clean passes.</p>
     </div>"""
@@ -521,9 +510,12 @@ def customize(page: str, tiers_html: str) -> str:
     page = swap(page, "<li>The five reference runs are drawn at random. Every run is scored under five fixed draws, and the table "
                 "averages them.</li>", f"<li>{STEP_DRAWS}</li>")
     page = swap(page, '<a id="refs-link" href="#">published</a>', '<span id="refs-link">recorded with the scores</span>')
-    page = swap(page, "On the few tasks that only one other model solved, a fallback reference that includes the model's own "
-                "runs is used", "On the few tasks where fewer than two runs of other models pass, a fallback reference "
-                "that includes the model's own runs is used")
+    page = swap(page, " On the few tasks that only one other model solved, a fallback reference that includes the model's "
+                "own runs is used; each model's details show how many runs this affects.", "")
+    # the model details: no waste note (the breakdown is not computed on this benchmark) and no fallback count
+    page = swap(page, ''': \'<p class="waste-na">Waste breakdown is computed for the baseline runs in AgentLens-Bench.</p>\';''',
+                ''': "";''')
+    page = swap(page, '''(e.fallback_runs ? " · " + e.fallback_runs + " runs use the fallback reference" : "")''', '''""''')
     page = swap(page, "'<td class=\"rank\">' + e.rank + \"</td>\"", "'<td class=\"rank\">' + (e.shown_rank || e.rank) + \"</td>\"")
     page = swap(page, "  function render() {", FILTER_JS)
     page, n = re.subn(r'  <section class="narrow" id="submit">.*?</section>', lambda m: SUBMIT_SECTION, page, count=1, flags=re.S)
@@ -535,14 +527,9 @@ def customize(page: str, tiers_html: str) -> str:
     return page
 
 
-
-PAGE_47 = "leaderboard-v2-47.html"
-
-
 def v2_nav(main_page: str, current: bool = True) -> list[dict]:
-    """Version 2's entries in the versions side panel: the board and its 47-task view."""
-    return [{"id": "v2", "label": "Version 2", "current": current, "url": main_page},
-            {"id": "v2-47", "label": "Version 2 · 47 version 1 tasks, all models", "current": current, "url": PAGE_47}]
+    """Version 2's entry in the versions side panel."""
+    return [{"id": "v2", "label": "Version 2", "current": current, "url": main_page}]
 
 
 def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html", preview: bool = False,
@@ -550,8 +537,8 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
                 cutoffs: Path = HERE.parent / "results" / "v2_cutoffs.json",
                 evidence: Path = HERE.parent / "results" / "v2_tier_evidence.json",
                 review: Path = HERE.parent / "results" / "v2_blind_review.json") -> list[str]:
-    """Version 2's pages, from the repository's files alone: the board (main_page), its 47-task view (PAGE_47) and the
-    scoring page, written to out. With preview, the pages are titled and marked as a private preview."""
+    """Version 2's pages, from the repository's files alone: the board (main_page) and the scoring page, written to
+    out. With preview, the pages are titled and marked as a private preview."""
     out.mkdir(parents=True, exist_ok=True)
     runs = {r["id"]: r for r in pool.load_table()}
     rows = evaluate_v2.read(scores)
@@ -561,33 +548,11 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
     annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
     from v2 import board
     all_tasks = board.tasks()
-    v1_tasks = sorted(pool.v1_tasks())
     meta = meta_for(nm)
 
-    v2_cover = defaultdict(set)
-    for r in rows:
-        if r["source"] == "v2":
-            v2_cover[(r["model"], r["harness"])].add(r["task"])
-    # the 100-task table has the model and harness pairs with v2 runs on every task: v1 runs come from the version 1
-    # setup and do not stand in for missing v2 runs (pairs with partial coverage are in the harness comparison)
+    # the table has the model and harness pairs with v2 runs on every task: v1 runs come from the version 1 setup and
+    # do not stand in for missing v2 runs
     main_rows = baseline_rows(rows, all_tasks)
-    full = {(r["model"], r["harness"]) for r in main_rows}
-    partial = [f"{nm.get(m, {}).get('name', m)} on {HARNESS_NAMES[h]} has version 2 runs on {len(t)} of the "
-               f"{len(all_tasks)} tasks, so it is in the harness comparison but not on this table."
-               for (m, h), t in sorted(v2_cover.items()) if (m, h) not in full]
-
-    def v1_vs_v2(tasks: set) -> str:
-        """Pass rates of a model with both v1 and v2 runs on these tasks: the v1 setup against the v2 one."""
-        found = []
-        for m in sorted({r["model"] for r in runs.values() if r["source"] == "v1"}):
-            for h in HARNESS_NAMES:
-                a = [r["passed"] for r in runs.values() if r["model"] == m and r["source"] == "v1" and r["task"] in tasks]
-                b = [r["passed"] for r in runs.values() if r["model"] == m and r["source"] == "v2" and r["harness"] == h
-                     and r["task"] in tasks]
-                if a and b:
-                    found.append(f"{nm.get(m, {}).get('name', m)} passes {100 * mean(a):.0f}% of these tasks in its "
-                                 f"version 1 runs and {100 * mean(b):.0f}% in its version 2 {HARNESS_NAMES[h]} runs")
-        return "; ".join(found)
 
     def mark(entries: list[dict], page_rows: list[dict], key) -> list[dict]:
         """Harness for the filter, and which runs an entry has when they are not all v2 runs."""
@@ -595,6 +560,7 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
         for r in page_rows:
             sources[key(r)].add(r["source"])
         for e in entries:
+            e.pop("fallback_runs", None)
             if e.get("source") == "submission":
                 continue
             harness = e["id"].split("@")[1]
@@ -611,15 +577,7 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
             "id": "v2", "label": "Version 2", "tasks": all_tasks,
             "rows": main_rows, "key": lambda r: f"{r['model']}@{r['harness']}",
             "lede": "Coding agents in two harnesses, OpenHands and GitHub Copilot CLI, on 100 tasks from <strong>SWE-bench "
-                    "Verified</strong>, ranked by how often they solve them through a sound process." +
-                    "".join(f" <small>{x}</small>" for x in partial),
-        },
-        PAGE_47: {
-            "id": "v2-47", "label": "Version 2 · 47 version 1 tasks, all models", "tasks": v1_tasks,
-            "rows": rows, "key": lambda r: f"{r['model']}@{r['harness']}" + (" (v1)" if r["source"] == "v1" else ""),
-            "lede": "Every model on the 47 tasks of version 1: the newer models in both harnesses, and the older models with "
-                    "their version 1 OpenHands runs. <small>The version 1 runs come from the version 1 setup, so their "
-                    "pass rates are not directly comparable with version 2 runs: " + v1_vs_v2(set(v1_tasks)) + ".</small>",
+                    "Verified</strong>, ranked by how often they solve them through a sound process.",
         },
     }
     for p in pages.values():

@@ -77,8 +77,8 @@ A clean pass is a pass that is not Lucky, so a Different route counts as clean (
 `different_route=True`; `build.ROUTE_LOCATION_MIN`, `build.ROUTE_STEADY_MIN`).
 
 `tier_evidence.py` measures what the tiers mean on the version 1 runs, which have evidence that does not depend on the
-score: a blind process review (two judges, 141 runs) and differential tests written by two model families (848
-patches). It reports the blind-review cutoff with its interval, each tier's judge rating and wrong-patch rate, each
+score: a blind process review (two judges, 141 runs) and differential tests written by two state-of-the-art
+models (848 patches). It reports the blind-review cutoff with its interval, each tier's judge rating and wrong-patch rate, each
 tier's difference from Solid, and how well the score predicts each label. `build_v2.py` states these results on the
 page and stops if the evidence no longer supports a statement it makes.
 
@@ -88,10 +88,7 @@ page and stops if the evidence no longer supports a statement it makes.
 evidence and run table in `results/`, and `references/v2.json`):
 
 - **The board** (`website/leaderboard.html`): each model and harness with version 2 runs on all 100 tasks, and the
-  version 2 submissions. Version 1 runs come from the version 1 setup and are not mixed into a version 2 entry, so
-  GPT-5.3-Codex on OpenHands (53 tasks) appears only in the harness comparison.
-- **47 version 1 tasks** (`website/leaderboard-v2-47.html`): every model, the older ones with their version 1 runs,
-  marked as such.
+  version 2 submissions. Version 1 runs come from the version 1 setup and are not mixed into a version 2 entry.
 - **The scoring page** (`website/scoring.html`, `explainer.py`).
 
 The board has a filter by harness, and the harness section compares the harnesses on equal terms: each model that ran

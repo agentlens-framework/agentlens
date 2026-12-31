@@ -4,8 +4,7 @@ The current version (versions.json) is website/leaderboard.html; every earlier
 version gets its own page, website/leaderboard-<id>.html, built from the same
 template with that version's table, scoring method, and the changes made since.
 A version with "board": "v2" (AgentLens-Bench v2) is built by v2/build_v2.py:
-its board, its 47-task view (leaderboard-v2-47.html) and, when it is the current
-version, the scoring page (website/scoring.html).
+its board and, when it is the current version, the scoring page (website/scoring.html).
 A "Versions" side panel links them all. For each version: baseline scores come from
 the version's scores file (written by score.py), and submitted agents from
 leaderboard/submissions/<name>/: metadata.json and scores.csv (written by
@@ -418,7 +417,7 @@ def page_name(version_id: str, current: bool) -> str:
 
 
 def nav_items(v: dict, current_id: str) -> list[dict]:
-    """A version's entries in the versions side panel (version 2 has two pages: its board and its 47-task view)."""
+    """A version's entries in the versions side panel."""
     current = v["id"] == current_id
     if v.get("board") == "v2":
         from v2 import build_v2

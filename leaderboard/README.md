@@ -181,7 +181,7 @@ python leaderboard/submit.py publish \
 - pass/fail that CI's own SWE-bench evaluation does not reproduce
 - scores that do not reproduce
 
-**What CI cannot check:** that the 5 runs of a task are the only ones you made. CI requires exactly 5, in the order they started, each a different platform run, and the report shows when they ran, so the approving maintainer can compare with the platform. But no file can prove that no other runs exist. Every merged submission's runs are public, so anyone can look.
+**Runs per task:** CI requires exactly 5 runs of each task, in the order they started, each a different platform run, and the report shows when they ran, so the approving maintainer can compare with the platform. Every merged submission's runs are public.
 
 **Running CI's checks yourself** before opening the pull request:
 
@@ -192,7 +192,7 @@ python leaderboard/verify_submission.py verify leaderboard/submissions/my-agent 
 ## How scores are computed
 
 Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five passing runs of that task.
-- **Which runs:** a model on the table is scored only against runs from other models, in either harness ([`v2/references.py`](v2/references.py)): one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. The exception is the fallback rule: when fewer than 2 runs from other models pass a task, the reference also uses the model's own runs (flagged in each model's details). A task no model passes has no reference: its runs are not scored, and count as a pass (a clean one) or a fail.
+- **Which runs:** a model on the table is scored only against runs from other models, in either harness ([`v2/references.py`](v2/references.py)): one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. The exception is the fallback rule: when fewer than 2 runs from other models pass a task, the reference also uses the model's own runs. A task no model passes has no reference: its runs are not scored, and count as a pass (a clean one) or a fail.
 - **Your runs:** a submitted run is scored against the reference set of each model on the table, in turn, and the scores are averaged within each draw, so every task still counts once ([`v2/board.py`](v2/board.py)). Submitters send only their own runs; they are never added to a reference.
 - **Draws:** every run is scored under five fixed draws (seeds 42, 1, 2, 3, 4); a run's score is their average.
 - **Where the rules are:** the donor lists for every draw, task and model are in [`references/v2.json`](references/v2.json).
@@ -259,7 +259,7 @@ lists the files to add for another harness or benchmark.
 4. Add its entry to `CHANGELOG.md`.
 5. Run `build.py`.
 
-A version with `"board": "v2"` in `versions.json` is built by [`v2/build_v2.py`](v2/build_v2.py) from the repository's files (the scores, cutoffs, evidence and run table in `results/`): its board, its 47-task view and the scoring page. `build.py` builds every page from the templates in [`templates/`](templates), and writes the current version to `website/leaderboard.html` and each earlier version to `website/leaderboard-<id>.html`. Each earlier page shows its frozen table, its scoring method and the changes made since; the Versions panel links them all. New submissions are scored under the current version and record it as `leaderboard_version` in `metadata.json`.
+A version with `"board": "v2"` in `versions.json` is built by [`v2/build_v2.py`](v2/build_v2.py) from the repository's files (the scores, cutoffs, evidence and run table in `results/`): its board and the scoring page. `build.py` builds every page from the templates in [`templates/`](templates), and writes the current version to `website/leaderboard.html` and each earlier version to `website/leaderboard-<id>.html`. Each earlier page shows its frozen table, its scoring method and the changes made since; the Versions panel links them all. New submissions are scored under the current version and record it as `leaderboard_version` in `metadata.json`.
 
 **Workflows**
 

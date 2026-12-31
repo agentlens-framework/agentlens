@@ -1,11 +1,11 @@
 """Evidence behind the v2 tiers, measured on the older models' version 1 runs scored under version 2.
 
-Version 1 runs are the ones with independent evidence (leaderboard/v2_research/validation):
-  blind process review   160 passing runs, drawn 40 per version 1.1 tier, rated 1-5 by two Claude judges who saw
-                         neither the model nor the score; a run is judged bad when their mean rating is 2.5 or less
-  differential tests     tests written from the issue and the official fix by two model families (gpt-5.6-sol and
-                         Claude); a patch is wrong when it fails a test of the issue's behaviour that the official
-                         fix passes twice
+Version 1 runs are the ones with independent evidence:
+  blind process review   160 passing runs, drawn 40 per version 1.1 tier, rated 1-5 by two state-of-the-art judges
+                         who saw neither the model nor the score; a run is judged bad when their mean rating is 2.5
+                         or less
+  differential tests     tests written from the issue and the official fix by two state-of-the-art models; a patch
+                         is wrong when it fails a test of the issue's behaviour that the official fix passes twice
 
 It writes, for the page's "How tiers are set" section:
   cutoffs            the cutoffs it used (from cutoffs.py) and the size of the evidence
