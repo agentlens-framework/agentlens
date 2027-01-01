@@ -1,6 +1,6 @@
 # AgentLens-Bench leaderboard · Version 2
 
-The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from **SWE-bench Verified**. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI, or the harness you submit with), ranked by **clean pass rate**: the share of all runs that pass and are not Lucky, i.e. that solve the task through a sound process. Next to it are the pass rate, the **process quality** (the average quality, 0–100, of the entry's passing runs with every task counting equally, comparing them with known-good runs of the same task), the share of Ideal, Solid, Different route and Lucky passes, and the share of **Unlucky fails** (failing runs that score in the Ideal band). A second page ranks every model, the version 1 models included, on the 47 tasks of version 1, and the page compares the two harnesses on equal terms. Each earlier version keeps its own page, linked from the leaderboard's Versions panel; [`CHANGELOG.md`](CHANGELOG.md) lists what each version changed.
+The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from **SWE-bench Verified**. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI, or the harness you submit with), ranked by **clean pass rate**: the share of all runs that pass and are not Lucky, i.e. that solve the task through a sound process. Next to it are the pass rate, the **process quality** (the average quality, 0–100, of the entry's passing runs with every task counting equally, comparing them with known-good runs of the same task), the share of Ideal, Solid, Different route and Lucky passes, and the share of **Unlucky fails** (failing runs that score in the Ideal band). The page also compares the two harnesses on equal terms. Each earlier version keeps its own page, linked from the leaderboard's Versions panel; [`CHANGELOG.md`](CHANGELOG.md) lists what each version changed.
 
 ## What your agent is scored against
 
@@ -247,6 +247,16 @@ All scripts run from the repository root.
 [`benchmarks/`](benchmarks) (tasks and grading), and each harness is a module in [`harnesses/`](harnesses)
 (reading its exports, its own checks, and the OpenHands runner). [`docs/EXTENDING.md`](../docs/EXTENDING.md)
 lists the files to add for another harness or benchmark.
+
+**Adding runs to version 2** (more tasks for a model, or new models):
+1. Add the platform's batch bundles and their grades to the data folder, and prepare the runs: `python leaderboard/v2/prepare_runs.py <data>`. This rewrites `results/v2_runs.csv`.
+2. Score every run again, since new runs change the references: `python leaderboard/v2/score_v2.py <data> --workers 8`.
+3. Refresh the tier cutoffs and their evidence: `python leaderboard/v2/cutoffs.py` and `python leaderboard/v2/tier_evidence.py`, with `--validation` pointing to the differential tests and judge ratings.
+4. Publish the references and build the pack: `python leaderboard/v2/reference_pack.py publish <data> --archive`. Upload the archive as the new release's asset, and set its URL in `references/v2.json`.
+5. Score the version 2 submissions against the new references: `python leaderboard/rescore_submissions.py --version v2`.
+6. Run `build.py` and the tests, and add the changes to `CHANGELOG.md`.
+
+A model and harness appear on the table once they have version 2 runs on all 100 tasks.
 
 **Releasing a new version:**
 1. Add its scoring rule to `scoring.py`.
