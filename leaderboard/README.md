@@ -6,7 +6,7 @@ The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.ht
 
 You submit only your agent's runs.
 
-**Tasks:** 100 tasks from **SWE-bench Verified**: the 47 of version 1 and 53 more. `python leaderboard/submit.py tasks` prints them.
+**Tasks:** 100 tasks from **SWE-bench Verified**. `python leaderboard/submit.py tasks` prints them.
 
 **References.** For each task, runs are compared with reference PTAs built from passing runs of that task by 12 models in both harnesses: 2,672 runs in total. Each PTA is built from up to 5 of these runs (fewer on the few tasks with fewer passing runs).
 
@@ -28,13 +28,13 @@ You submit only your agent's runs.
 **How your runs are scored:**
 - You only send your own agent's runs. They are never added to any reference, and you don't need to send any extra runs.
 - A model on the table is never compared with its own runs, in either harness, because its own runs would make it look better than it is.
-- The five runs of a reference follow fixed rules: one run per model before any model gives a second, older models (those in version 1) and newer ones taking turns, and the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task.
+- The five runs of a reference follow fixed rules: one run per model before any model gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task.
 - Your runs are compared with the reference set of each model on the table in turn, and the scores are averaged. So your agent is scored against the same references as the entries already on the table.
 - This is repeated for five fixed shuffles, the same for everyone; a run's score is the average of the five.
 
 Two files hold the references:
 - [`references/v2.json`](references/v2.json) lists the exact runs in every reference set, with the SHA-256 of each run's trace.
-- The **reference pack** holds the traces of the version 2 reference runs (the version 1 ones are in [`agentlens-bench/`](../agentlens-bench)). `python leaderboard/v2/reference_pack.py fetch` downloads it from the release and checks every file.
+- The **reference pack** holds the traces of the newer models' reference runs (the older models' runs are in [`agentlens-bench/`](../agentlens-bench)). `python leaderboard/v2/reference_pack.py fetch` downloads it from the release and checks every file.
 
 ## Submit your agent
 
@@ -222,7 +222,7 @@ Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five pas
 
 **Every task counts equally.** Each task has weight 1 in every percentage, shared by its runs, and a task an entry has no runs on counts as one failed run. Every entry on the 100-task table has 5 runs of every task, and a submission must have **exactly 5 runs of every task** (`submit.py run` makes 5 attempts by default, and `check`/`publish` refuse any other count).
 
-[`CHANGELOG.md`](CHANGELOG.md) describes the earlier versions: version 1.3, on the 47 version 1 tasks with OpenHands runs only, and versions 1.2, 1.1 and 1. [`v2/README.md`](v2/README.md) describes how version 2 is built.
+[`CHANGELOG.md`](CHANGELOG.md) lists what each version changed. [`v2/README.md`](v2/README.md) describes how version 2 is built.
 
 ## For maintainers
 
@@ -234,8 +234,8 @@ All scripts run from the repository root.
 | Score every v2 run against its references | `python leaderboard/v2/score_v2.py <data> --workers 8` | SDK |
 | Set the tier cutoffs and measure what the tiers mean | `python leaderboard/v2/cutoffs.py` and `python leaderboard/v2/tier_evidence.py` | standard library |
 | Publish the v2 references and build the reference pack (upload it as the release's asset) | `python leaderboard/v2/reference_pack.py publish <data> --archive` | standard library |
-| Regenerate the version 1 donor lists | `python leaderboard/build_references.py` | standard library |
-| Score the version 1 baseline runs under a version 1.x (a few minutes with 8 workers) | `python leaderboard/score.py --version v1.3 --workers 8` | SDK |
+| Regenerate the donor lists of the earlier versions (1.x) | `python leaderboard/build_references.py` | standard library |
+| Score the earlier versions' baseline runs under a version 1.x (a few minutes with 8 workers) | `python leaderboard/score.py --version v1.3 --workers 8` | SDK |
 | Score the submissions on the leaderboard under a new version, from their archives | `python leaderboard/rescore_submissions.py --version v1.3` | SDK |
 | Compare a new version with the previous one (length bias, pass/fail AUC, model order, share-matched tier cutoffs) | `python leaderboard/compare_versions.py v1.2 v1.3` | standard library |
 | Summarise the reference graphs for the page | `python leaderboard/summarize_references.py` | SDK |

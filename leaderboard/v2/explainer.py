@@ -44,6 +44,7 @@ def build(page: str, th: dict, models: list[str], evidence: str, steady_pct: int
     if n != 1:
         raise SystemExit("scoring page: data block not found")
     page = swap(page, "</style>", CSS + "</style>")
+    page = swap(page, '<span id="version-label">Version 1.1</span>', '<span id="version-label">Version 2</span>')
     page = page.replace('href="leaderboard.html"', f'href="{main_page}"')
     page = swap(page, "For each task, five passing runs by <em>other</em> models (fewer on the few tasks with fewer "
                       "passing runs) are merged into one graph (a PTA).",
@@ -63,7 +64,7 @@ def build(page: str, th: dict, models: list[str], evidence: str, steady_pct: int
     page = swap(page, "Which five runs make up each reference is a random pick. Every run is scored under five fixed "
                       "picks, the same for everyone, and the scores are averaged.",
                 "The five runs of a reference follow fixed rules: one run per model before any model gives a second, "
-                "older models (those in version 1) and newer ones taking turns, and the two harnesses taking turns "
+                "older and newer models taking turns, and the two harnesses taking turns "
                 "where both have passing runs from at least two models. Which model and which run come first is "
                 "shuffled for each task. Every run is scored under five fixed shuffles, the same for everyone: its "
                 "score is the average of the five, and its tier comes from that average.")

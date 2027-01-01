@@ -77,7 +77,7 @@ QUALITY_NOTE = ("Average quality (0–100) of the model's passing runs in this h
                 "both harnesses: 75% from how closely it follows the steps they share, and 25% from how much of the "
                 "closest known-good fix it contains. The outcome is not included.")
 STEP_DRAWS = ("The five reference runs follow fixed rules: never from the model being scored, in either harness; one run "
-              "from each model before any model gives a second; older models (those in version 1) and newer models taking "
+              "from each model before any model gives a second; older and newer models taking "
               "turns; and within each, the two harnesses taking turns where both have passing runs from at least two "
               "models. Which model and which run come first is shuffled for each task. Every run is scored under five "
               "fixed shuffles: its score is the average of the five, and its tier comes from that average. A model's "
@@ -283,6 +283,9 @@ table.pool td.num, table.pool th.num { text-align: right; }
 .gap-down { color: var(--down); font-weight: 600; }
 """
 
+DESCRIPTION = ("Leaderboard of coding agents on 100 SWE-bench Verified tasks, in OpenHands and GitHub Copilot CLI, ranked by "
+               "how often they solve a task through a sound process.")
+
 FILTERS = '<div class="filters" id="filters"></div>\n    <div class="table-wrap">'
 
 SECTION = """<section class="narrow" id="harnesses">
@@ -306,7 +309,7 @@ HARNESS_JS = """  var HB = data.harnesses;
     var signed = function (x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + f1(Math.abs(x)); };
     var span = function (ci) { return signed(ci[0]) + " to " + signed(ci[1]); };
     document.getElementById("harness-note").textContent = "The harnesses are compared on equal terms: the " + HB.n_models +
-      " models that ran in both, each on the same tasks in both, with version 2 runs only. Runs from both " +
+      " models that ran in both, each on the same tasks in both. Runs from both " +
       "harnesses are scored against the same reference runs, and every model counts equally. Harnesses are ranked by clean pass rate.";
     document.querySelector("#harness-rank thead tr").innerHTML = ["#", "Harness", "Clean pass %", "Pass %", "Quality", "Lucky %",
       "Unlucky fail %", "Runs", "Median tool calls"].map(function (h, i) {
@@ -422,9 +425,9 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
                 f'<td class="num">{pct(bb["rate_in"])} vs {pct(bb["rate_out"])}</td>'
                 f'<td class="num">{bb["lr"]:.2f} <small>({bb["lr_interval"][0]:.2f}–{bb["lr_interval"][1]:.2f})</small></td>'
                 f'<td class="num">{min(f):.0f}–{max(f):.0f}</td></tr>')
-    fit_rows = (fit_row("Lucky", "the patch fails a test of the issue (version 1 runs)", lw, L, "below")
-                + fit_row("Ideal", "both judges rate the process sound (version 1 runs)", i1, i1["cutoff"], "from")
-                + fit_row("Ideal", "both judges rate the process sound (version 2 runs)", i2, i2["cutoff"], "from"))
+    fit_rows = (fit_row("Lucky", "the patch fails a test of the issue (older models' runs)", lw, L, "below")
+                + fit_row("Ideal", "both judges rate the process sound (older models' runs)", i1, i1["cutoff"], "from")
+                + fit_row("Ideal", "both judges rate the process sound (newer models' runs)", i2, i2["cutoff"], "from"))
     ev_rows = "".join(
         f'<tr><td>{k}</td><td class="num">{pct(v["share_of_v1_passes"])}</td><td class="num">{pct(v["sound"][0])}</td>'
         f'<td class="num">{v["rating"][0]:.2f} <small>({v["rating"][1]:.1f}–{v["rating"][2]:.1f})</small></td>'
@@ -437,7 +440,7 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
     if review:
         rn = review["lucky_cutoff"]["not_earned"]
         held_v2 = f"""
-      <p>The version 2 review also checks the Lucky cutoff on the newer models and both harnesses, with a pass counted
+      <p>The second review also checks the Lucky cutoff on the newer models and both harnesses, with a pass counted
     as not earned when at least one judge rated its process notably wasteful: passes below {L} were rated not earned
     {pct(rn["rate_in"])} of the time, against {pct(rn["rate_out"])} for the rest (likelihood ratio
     {rn["lr_positive"]:.1f}, interval {rn["lr_interval"][0]:.1f}–{rn["lr_interval"][1]:.1f}).</p>"""
@@ -450,8 +453,8 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       <th scope="col">Quality score</th><th scope="col">What it means</th></tr></thead><tbody>{rule_rows}</tbody></table>
     </div>
     <p>The Lucky cutoff decides the ranking, since the table counts every pass that is not Lucky. The Ideal cutoff
-    describes a model, in its tier mix and its Unlucky fails. Of the version 2 passes, {pct(shares[2])} score {I} or
-    more, {pct(shares[1])} score {L} to {I}, and {pct(shares[0])} score below {L}.</p>
+    describes a model, in its tier mix and its Unlucky fails. Of the passes of the models on the table,
+    {pct(shares[2])} score {I} or more, {pct(shares[1])} score {L} to {I}, and {pct(shares[0])} score below {L}.</p>
     <p>Each tier is as wide as the evidence allows: being in it is at least twice as likely for runs that have the
     tier's property as for runs that do not. For Lucky, that is a patch that fails independent tests of the issue; for
     Ideal, a process that blind judges rate sound. <a href="scoring.html#cutoffs">The evidence and its checks</a>.</p>
@@ -465,7 +468,7 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       passes, under either of two sets of tests written from the issue and the official fix by two state-of-the-art models.
       Ideal's property is a sound process: both judges of a blind review rate it at least 4 of 5 (sound, with at most
       minor waste). The judges, two state-of-the-art models, saw neither the model nor the score. Ideal must
-      meet the rule on both review sets, the version 1 runs ({c["models"]} older models) and a sample of version 2 runs,
+      meet the rule on both review sets, the runs of {c["models"]} older models and a sample of the newer models' runs,
       each weighted back to its share of all passes.</p>
       <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th>
       <th scope="col" class="num">Runs</th><th scope="col" class="num">Widest band</th>
@@ -474,7 +477,7 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       <p>Lucky is below {L}, the widest band of the test evidence. Ideal is from {I}, the higher of the two review sets'
       cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff stays within the range shown.</p>{held_v2}
       <h3>What the tiers mean in practice</h3>
-      <p>On the version 1 runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
+      <p>On the older models' runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
       and tested runs behind each row.</p>
       <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="num">Share of passes</th>
       <th scope="col" class="num">Judged sound</th><th scope="col" class="num">Judge rating (1–5)</th>
@@ -613,6 +616,13 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
         title = (f"AgentLens v2 preview · {p['label']}" if preview
                  else "AgentLens Leaderboard" if fname == main_page else f"AgentLens Leaderboard · {p['label']}")
         page = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", page, count=1, flags=re.S)
+        # the page as served, before its script runs: this version's label, subtitle and description
+        page = swap(page, '<span class="pill" id="version-pill">Version 1.1</span>',
+                    f'<span class="pill" id="version-pill">{p["label"]}</span>')
+        page = re.sub(r'(<p class="lede" id="lede">).*?(</p>)', lambda m: m.group(1) + p["lede"] + m.group(2), page,
+                      count=1, flags=re.S)
+        page = re.sub(r'<meta name="description" content="[^"]*">', f'<meta name="description" content="{DESCRIPTION}">',
+                      page, count=1)
         page = page.replace("runs in total, all with the OpenHands harness)", "runs in total, from both harnesses)")
         if preview:
             page = page.replace("<body>", '<body><div style="background:#fff3cd;color:#5c4400;padding:8px 16px;font:14px/1.4 '

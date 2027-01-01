@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AgentLens Leaderboard</title>
-<meta name="description" content="Process-quality leaderboard for SWE agents on AgentLens-Bench. Models ranked by AgentLens quality score, not pass rate.">
+<meta name="description" content="Leaderboard of coding agents on 100 SWE-bench Verified tasks, in OpenHands and GitHub Copilot CLI, ranked by how often they solve a task through a sound process.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
@@ -284,8 +284,8 @@ table.pool td.num, table.pool th.num { text-align: right; }
   <header>
     <a class="crumb" href="./">AgentLens · NeurIPS 2026</a>
     <h1>AgentLens Leaderboard</h1>
-    <span class="pill" id="version-pill">Version 1.1</span>
-    <p class="lede" id="lede">Coding agents on 47 tasks from <strong>SWE-bench Verified</strong>, ranked by how well they solve them rather than how often.</p>
+    <span class="pill" id="version-pill">Version 2</span>
+    <p class="lede" id="lede">Coding agents in two harnesses, OpenHands and GitHub Copilot CLI, on 100 tasks from <strong>SWE-bench Verified</strong>, ranked by how often they solve them through a sound process.</p>
     <a class="explain" id="explain-link" href="scoring.html"><span class="explain-dots" aria-hidden="true"><i></i><i></i><i></i></span>How scores are computed, step by step<span aria-hidden="true">→</span></a>
   </header>
 
@@ -333,8 +333,8 @@ table.pool td.num, table.pool th.num { text-align: right; }
       <th scope="col">Quality score</th><th scope="col">What it means</th></tr></thead><tbody><tr><td><span class="sw i"></span> Ideal</td><td>Pass</td><td>76 or more</td><td>A sound process: runs that score like this are judged sound, with at most minor waste, far more often than other runs.</td></tr><tr><td><span class="sw s"></span> Solid</td><td>Pass</td><td>65 to 76</td><td>A reasonable process that gets there, sometimes with notable waste.</td></tr><tr><td><span class="sw r"></span> Different route</td><td>Pass</td><td>below 65, changed all the code that a known-good run changed, and the agent passes the task in at least 80% of its runs</td><td>A reproducible fix in the right place, reached by a route the known-good runs did not take. It counts as a clean pass.</td></tr><tr><td><span class="sw l"></span> Lucky</td><td>Pass</td><td>below 65, otherwise</td><td>A pass the process does not support: such patches are far more often wrong. It does not count as a clean pass.</td></tr><tr><td><span class="sw uf"></span> Unlucky fail</td><td>Fail</td><td>76 or more</td><td>Went about the fix soundly, but the final change was wrong.</td></tr><tr><td><span class="sw pf"></span> Partial-fail</td><td>Fail</td><td>65 to 76</td><td>Partly on track.</td></tr><tr><td><span class="sw ot"></span> Off-track</td><td>Fail</td><td>below 65</td><td>Far from how known-good runs solve the task. A task with no runs counts here.</td></tr></tbody></table>
     </div>
     <p>The Lucky cutoff decides the ranking, since the table counts every pass that is not Lucky. The Ideal cutoff
-    describes a model, in its tier mix and its Unlucky fails. Of the version 2 passes, 27% score 76 or
-    more, 69% score 65 to 76, and 4% score below 65.</p>
+    describes a model, in its tier mix and its Unlucky fails. Of the passes of the models on the table,
+    27% score 76 or more, 69% score 65 to 76, and 4% score below 65.</p>
     <p>Each tier is as wide as the evidence allows: being in it is at least twice as likely for runs that have the
     tier's property as for runs that do not. For Lucky, that is a patch that fails independent tests of the issue; for
     Ideal, a process that blind judges rate sound. <a href="scoring.html#cutoffs">The evidence and its checks</a>.</p>
@@ -360,7 +360,7 @@ table.pool td.num, table.pool th.num { text-align: right; }
       <li>For each task, AgentLens merges up to five passing runs of that task into a reference PTA, the space of known-good solutions. Every run is scored against a reference that does not contain it.</li>
       <li id="method"></li>
       <li>A model's runs are scored against runs from other models. Including its own runs would raise its score, an advantage a new agent never gets.</li>
-      <li>The five reference runs follow fixed rules: never from the model being scored, in either harness; one run from each model before any model gives a second; older models (those in version 1) and newer models taking turns; and within each, the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task. Every run is scored under five fixed shuffles: its score is the average of the five, and its tier comes from that average. A model's runs in both harnesses meet the same references.</li>
+      <li>The five reference runs follow fixed rules: never from the model being scored, in either harness; one run from each model before any model gives a second; older and newer models taking turns; and within each, the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task. Every run is scored under five fixed shuffles: its score is the average of the five, and its tier comes from that average. A model's runs in both harnesses meet the same references.</li>
       <li><span>The reference runs for every draw, task, and model are <span id="refs-link">recorded with the scores</span>, and scoring needs no LLM calls, so every number on this page can be reproduced exactly.</span></li>
     </ol>
     <p class="explain-more" id="explain-more"><a href="scoring.html">See every step with figures and a score calculator →</a></p>
@@ -412,7 +412,7 @@ python leaderboard/submit.py import exports/</code></pre></div></li>
     var signed = function (x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + f1(Math.abs(x)); };
     var span = function (ci) { return signed(ci[0]) + " to " + signed(ci[1]); };
     document.getElementById("harness-note").textContent = "The harnesses are compared on equal terms: the " + HB.n_models +
-      " models that ran in both, each on the same tasks in both, with version 2 runs only. Runs from both " +
+      " models that ran in both, each on the same tasks in both. Runs from both " +
       "harnesses are scored against the same reference runs, and every model counts equally. Harnesses are ranked by clean pass rate.";
     document.querySelector("#harness-rank thead tr").innerHTML = ["#", "Harness", "Clean pass %", "Pass %", "Quality", "Lucky %",
       "Unlucky fail %", "Runs", "Median tool calls"].map(function (h, i) {
