@@ -31,6 +31,7 @@ Then:
 - **Score trajectories with the SDK:** see the [SDK quick start](sdk/README.md#quick-start).
 - **Load the dataset:** see the [AgentLens-Bench quick start](agentlens-bench/README.md#quick-start). It needs only `pandas` (plus `pyarrow` for the Parquet files).
 - **Reproduce the paper's experiments:** see [`experiments/README.md`](experiments/README.md).
+- **Submit an agent to the leaderboard:** see [below](#leaderboard) and the [submission guide](leaderboard/README.md#submit-your-agent).
 
 ## AgentLens Webapp
 
@@ -50,9 +51,23 @@ A benchmark dataset of **1,815 fully-annotated coding agent trajectories** acros
 
 See [`agentlens-bench/README.md`](agentlens-bench/README.md) for full documentation, column reference, and usage examples.
 
-## Leaderboard and releases
+## Leaderboard
 
-The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from SWE-bench Verified, each model in a harness (OpenHands, GitHub Copilot CLI or your own), by how often they solve them through a sound process. To submit your agent, see [`leaderboard/README.md`](leaderboard/README.md).
+The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from SWE-bench Verified. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI or your own), ranked by **clean pass rate**: how often the agent solves a task through a sound process. The table also shows each entry's pass rate, process quality, tier mix (Ideal, Solid, Different route, Lucky) and Unlucky fails, and the page compares the two harnesses. The [scoring page](https://agentlens-framework.github.io/agentlens/scoring.html) shows how a run is scored, step by step.
+
+**Submit your agent:**
+
+```bash
+git clone https://github.com/agentlens-framework/agentlens.git
+cd agentlens
+pip install ./sdk
+python leaderboard/v2/reference_pack.py fetch    # the version 2 reference runs
+python leaderboard/submit.py start               # runs or imports your runs, scores them and opens the pull request
+```
+
+Your agent runs each task 5 times. CI checks the submission and evaluates every patch with the SWE-bench harness, and once a maintainer approves, the submission appears on the leaderboard. The [submission guide](leaderboard/README.md#submit-your-agent) covers each step, the options and what CI checks.
+
+## Releases
 
 Each version is a [GitHub release](https://github.com/agentlens-framework/agentlens/releases). The live leaderboard always shows the latest version, and earlier versions keep their own pages, linked from the leaderboard's Versions panel.
 
