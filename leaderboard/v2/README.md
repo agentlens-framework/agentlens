@@ -1,24 +1,24 @@
 # AgentLens-Bench version 2
 
-Version 2 scores coding agents on 100 SWE-bench Verified tasks: the 47 tasks of version 1 and 53 more. Every model ran
+Version 2 scores coding agents on 100 SWE-bench Verified tasks. Every model ran
 each task 5 times in two harnesses, OpenHands and GitHub Copilot CLI. The reference runs come from all models and both
 harnesses.
 
 ## Runs
 
-| Runs | Models | Harness | Tasks |
-|---|---|---|---|
-| Version 1 (AgentLens-Bench) | Opus 4.5, Opus 4.6, Sonnet 4.5, GPT-5.2-Codex, GPT-5.3-Codex, GPT-4.1, GPT-4o, Gemini 2.5 Pro | OpenHands | 47 |
-| Version 2 | Opus 5.5, Sonnet 5.5, GPT-6.2 Sol, GPT-6.3 Astra, GPT-5.3-Codex | OpenHands, Copilot CLI | 100 (GPT-5.3-Codex on OpenHands: the 53 new tasks; its version 1 runs cover the other 47) |
+| Runs | Models | Harness |
+|---|---|---|
+| Older models (AgentLens-Bench) | Opus 4.5, Opus 4.6, Sonnet 4.5, GPT-5.2-Codex, GPT-5.3-Codex, GPT-4.1, GPT-4o, Gemini 2.5 Pro | OpenHands |
+| Newer models | Opus 5.5, Sonnet 5.5, GPT-6.2 Sol, GPT-6.3 Astra, GPT-5.3-Codex | OpenHands, Copilot CLI |
 
-A model with version 1 runs is an *older* model; the others are *newer*. Pass/fail is the official SWE-bench grade.
+A model with runs in AgentLens-Bench is an *older* model; the others are *newer*. Pass/fail is the official SWE-bench grade.
 
 ## Pipeline
 
 | Step | Script | Writes |
 |---|---|---|
 | Split the platform's batch bundles into one folder per run, check each run and keep its trace | `prepare_runs.py <data>` | `<data>/runs/…`, `<data>/runs.csv` |
-| Load version 1 and version 2 runs as one pool | `pool.py` | |
+| Load the older and newer models' runs as one pool | `pool.py` | |
 | Choose each reference's donors | `references.py` | |
 | Score every run under five draws | `score_v2.py <data>` | `results/v2_scores.csv` and its donor table |
 | Tier cutoffs, fairness, validity, standings | `evaluate_v2.py <data>` | |
@@ -44,9 +44,9 @@ A run is scored against up to 5 passing runs of the same task (`references.py`):
 
 ## Scoring
 
-Version 2 compares a run with its reference as version 1.3 does, with one more rule. A blind retry, which lowers
-coherence, is the same kind of action on the same target again in a separate call: the same search, file view or
-script, or the same tool on the same file. Three different commands in a row are not a retry, and neither are the
+A run is compared with its reference as the [leaderboard README](../README.md#how-scores-are-computed) describes. A
+blind retry, which lowers coherence, is the same kind of action on the same target again in a separate call: the same
+search, file view or script, or the same tool on the same file. Three different commands in a row are not a retry, and neither are the
 pieces of one chained command (`intent._same_action`).
 
 ## Tiers
@@ -58,8 +58,8 @@ route, its best edit location over the draws). One scale serves passes and fails
 `cutoffs.py` makes each tier as wide as the evidence allows: the widest band whose membership is at least twice as
 likely for runs with the tier's property as for runs without it (likelihood ratio of the band at least 2, 95% interval
 over task resamples above 1). Lucky's property is an unsupported pass (the patch fails an issue test of either
-differential test set; 848 version 1 patches): below 65. Ideal's is a sound process (both blind judges rate it at least
-4 of 5), on the version 1 review (141 runs: 73) and the version 2 review (301 runs, `blind_review.py`: 76); Ideal must
+differential test set; 848 patches of older models): below 65. Ideal's is a sound process (both blind judges rate it at least
+4 of 5), on the review of older models' runs (141 runs: 73) and of newer models' runs (301 runs, `blind_review.py`: 76); Ideal must
 meet the rule on both, so it starts at 76. Each cutoff is also fitted without each model. Only the Lucky cutoff affects
 the ranking.
 
@@ -76,7 +76,7 @@ the ranking.
 A clean pass is a pass that is not Lucky, so a Different route counts as clean (`build.build_entry` with
 `different_route=True`; `build.ROUTE_LOCATION_MIN`, `build.ROUTE_STEADY_MIN`).
 
-`tier_evidence.py` measures what the tiers mean on the version 1 runs, which have evidence that does not depend on the
+`tier_evidence.py` measures what the tiers mean on the older models' runs, which have evidence that does not depend on the
 score: a blind process review (two judges, 141 runs) and differential tests written by two state-of-the-art
 models (848 patches). It reports the blind-review cutoff with its interval, each tier's judge rating and wrong-patch rate, each
 tier's difference from Solid, and how well the score predicts each label. `build_v2.py` states these results on the
@@ -88,7 +88,7 @@ page and stops if the evidence no longer supports a statement it makes.
 evidence and run table in `results/`, and `references/v2.json`):
 
 - **The board** (`website/leaderboard.html`): each model and harness with version 2 runs on all 100 tasks, and the
-  version 2 submissions. Version 1 runs come from the version 1 setup and are not mixed into a version 2 entry.
+  version 2 submissions. The older models' runs serve as references only.
 - **The scoring page** (`website/scoring.html`, `explainer.py`).
 
 The board has a filter by harness, and the harness section compares the harnesses on equal terms: each model that ran
