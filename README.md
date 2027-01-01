@@ -1,20 +1,32 @@
 # AgentLens
 
-Code and data for **[AgentLens: Revealing The Lucky Pass Problem in SWE-Agent Evaluation](https://arxiv.org/abs/2605.12925)** (NeurIPS 2026).
-
-Priyam Sahoo, Gaurav Mittal, Xiaomin Li, Shengjie Ma, Benjamin Steenhoek, Pingping Lin, Yu Hu
-
-[[Project Page]](https://agentlens-framework.github.io/agentlens/) [[Paper]](https://arxiv.org/abs/2605.12925) [[NeurIPS 2026 Poster]](https://neurips.cc/virtual/2026/loc/sydney/poster/138951) [[Leaderboard]](https://agentlens-framework.github.io/agentlens/leaderboard.html)
-
-[![Latest release](https://img.shields.io/github/v/release/agentlens-framework/agentlens?label=latest%20release)](https://github.com/agentlens-framework/agentlens/releases/latest)
-
 AgentLens evaluates *how* a coding agent solved a task, not only whether its patch passed the tests. It:
 
 - Labels every agent action with an intent stage (Exploration, Implementation, Verification, Orchestration) using the trajectory's history, not just the tool name
 - Merges several passing trajectories for the same task into a Prefix Tree Acceptor (PTA), a reference graph of known-good solution strategies
-- Scores a new trajectory against that reference and reports a quality score and tier (Ideal, Solid, or Lucky for passing runs), the step where it diverged, and wasted steps in five categories
+- Scores a new trajectory against that reference and reports a quality score and tier, the step where it diverged, and wasted steps in five categories
 
-The scoring used in the paper is deterministic and needs no LLM calls.
+Scoring is deterministic and needs no LLM calls.
+
+[[Leaderboard]](https://agentlens-framework.github.io/agentlens/leaderboard.html) [[How scores are computed]](https://agentlens-framework.github.io/agentlens/scoring.html) [[Paper]](https://arxiv.org/abs/2605.12925) [[Project Page]](https://agentlens-framework.github.io/agentlens/)
+
+[![Latest release](https://img.shields.io/github/v/release/agentlens-framework/agentlens?label=latest%20release)](https://github.com/agentlens-framework/agentlens/releases/latest)
+
+## Leaderboard
+
+The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from SWE-bench Verified. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI or your own), with 5 runs of every task, ranked by **clean pass rate**: how often the agent solves a task through a sound process. The table also shows each entry's pass rate, process quality, tier mix (Ideal, Solid, Different route, Lucky) and Unlucky fails, and the page compares the two harnesses. The [scoring page](https://agentlens-framework.github.io/agentlens/scoring.html) shows how a run is scored, step by step.
+
+**Submit your agent:**
+
+```bash
+git clone https://github.com/agentlens-framework/agentlens.git
+cd agentlens
+pip install ./sdk
+python leaderboard/v2/reference_pack.py fetch    # the reference runs
+python leaderboard/submit.py start               # runs or imports your runs, scores them and opens the pull request
+```
+
+Your agent runs each task 5 times. CI checks the submission and evaluates every patch with the SWE-bench harness, and once a maintainer approves, the submission appears on the leaderboard. The [submission guide](leaderboard/README.md#submit-your-agent) covers each step, the options and what CI checks.
 
 ## Installation
 
@@ -29,43 +41,12 @@ pip install -e .
 Then:
 
 - **Score trajectories with the SDK:** see the [SDK quick start](sdk/README.md#quick-start).
-- **Load the dataset:** see the [AgentLens-Bench quick start](agentlens-bench/README.md#quick-start). It needs only `pandas` (plus `pyarrow` for the Parquet files).
-- **Reproduce the paper's experiments:** see [`experiments/README.md`](experiments/README.md).
-- **Submit an agent to the leaderboard:** see [below](#leaderboard) and the [submission guide](leaderboard/README.md#submit-your-agent).
+- **Submit an agent to the leaderboard:** see the [submission guide](leaderboard/README.md#submit-your-agent).
+- **Load the paper's dataset or reproduce its experiments:** see [the paper section](#paper).
 
 ## AgentLens Webapp
 
 AgentLens is also available as a web app for interactive analysis, profiling, and comparison of agent trajectories. See the [AgentLens User Guide](webapp/AGENTLENS_USER_GUIDE.md) for instructions on how to use it.
-
-## AgentLens-Bench Dataset
-
-A benchmark dataset of **1,815 fully-annotated coding agent trajectories** across 47 tasks and 8 frontier models, with quality assessments, waste detection, and ground-truth PTA graphs.
-
-| Metric | Value |
-|--------|-------|
-| Tasks | 47 |
-| Trajectories | 1,815 (1,136 pass / 679 fail) |
-| Models | 8 (Claude, GPT, Gemini families) |
-| Annotations | 40 columns per trajectory |
-| Quality tiers | Ideal (20.2%), Solid (69.1%), Lucky (10.7%) |
-
-See [`agentlens-bench/README.md`](agentlens-bench/README.md) for full documentation, column reference, and usage examples.
-
-## Leaderboard
-
-The [AgentLens leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from SWE-bench Verified. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI or your own), ranked by **clean pass rate**: how often the agent solves a task through a sound process. The table also shows each entry's pass rate, process quality, tier mix (Ideal, Solid, Different route, Lucky) and Unlucky fails, and the page compares the two harnesses. The [scoring page](https://agentlens-framework.github.io/agentlens/scoring.html) shows how a run is scored, step by step.
-
-**Submit your agent:**
-
-```bash
-git clone https://github.com/agentlens-framework/agentlens.git
-cd agentlens
-pip install ./sdk
-python leaderboard/v2/reference_pack.py fetch    # the version 2 reference runs
-python leaderboard/submit.py start               # runs or imports your runs, scores them and opens the pull request
-```
-
-Your agent runs each task 5 times. CI checks the submission and evaluates every patch with the SWE-bench harness, and once a maintainer approves, the submission appears on the leaderboard. The [submission guide](leaderboard/README.md#submit-your-agent) covers each step, the options and what CI checks.
 
 ## Releases
 
@@ -84,9 +65,33 @@ Each version is a [GitHub release](https://github.com/agentlens-framework/agentl
 
 [`leaderboard/CHANGELOG.md`](leaderboard/CHANGELOG.md) lists what each leaderboard version changed.
 
-## Citation
+## Paper
 
-If you use AgentLens or AgentLens-Bench in your research, please cite:
+**[AgentLens: Revealing The Lucky Pass Problem in SWE-Agent Evaluation](https://arxiv.org/abs/2605.12925)** (NeurIPS 2026)
+
+Priyam Sahoo, Gaurav Mittal, Xiaomin Li, Shengjie Ma, Benjamin Steenhoek, Pingping Lin, Yu Hu
+
+[[Paper]](https://arxiv.org/abs/2605.12925) [[Project Page]](https://agentlens-framework.github.io/agentlens/) [[NeurIPS 2026 Poster]](https://neurips.cc/virtual/2026/loc/sydney/poster/138951)
+
+The paper's results come from the AgentLens-Bench dataset below. The [v1.0 release](https://github.com/agentlens-framework/agentlens/releases/tag/v1.0) is the code as published with the paper, and [`experiments/README.md`](experiments/README.md) reproduces its experiments.
+
+### AgentLens-Bench dataset
+
+A dataset of **1,815 fully-annotated coding agent trajectories** across 47 SWE-bench Verified tasks and 8 frontier models, with quality assessments, waste detection, and ground-truth PTA graphs.
+
+| Metric | Value |
+|--------|-------|
+| Tasks | 47 |
+| Trajectories | 1,815 (1,136 pass / 679 fail) |
+| Models | 8 (Claude, GPT, Gemini families) |
+| Annotations | 40 columns per trajectory |
+| Quality tiers | Ideal (20.2%), Solid (69.1%), Lucky (10.7%) |
+
+See the [AgentLens-Bench quick start](agentlens-bench/README.md#quick-start) to load it (it needs only `pandas`, plus `pyarrow` for the Parquet files), and [`agentlens-bench/README.md`](agentlens-bench/README.md) for full documentation, column reference, and usage examples.
+
+### Citation
+
+If you use AgentLens, the leaderboard or AgentLens-Bench in your research, please cite:
 
 ```bibtex
 @inproceedings{sahoo2026agentlens,
