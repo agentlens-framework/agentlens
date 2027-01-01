@@ -89,9 +89,9 @@ A dataset of **1,815 fully-annotated coding agent trajectories** across 47 SWE-b
 
 See the [AgentLens-Bench quick start](agentlens-bench/README.md#quick-start) to load it (it needs only `pandas`, plus `pyarrow` for the Parquet files), and [`agentlens-bench/README.md`](agentlens-bench/README.md) for full documentation, column reference, and usage examples.
 
-### Citation
+## Citation
 
-If you use AgentLens, the leaderboard or AgentLens-Bench in your research, please cite:
+If you use AgentLens in your research, including the SDK, the leaderboard or AgentLens-Bench, please cite:
 
 ```bibtex
 @inproceedings{sahoo2026agentlens,
