@@ -1,4 +1,4 @@
-# AgentLens-Bench leaderboard · Version 2
+# AgentLens-Bench leaderboard · Version 2.1
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) ranks coding agents on 100 tasks from **SWE-bench Verified**. Each entry is a model in a harness (OpenHands, GitHub Copilot CLI, or the harness you submit with), ranked by **clean pass rate**: the share of all runs that pass and are not Lucky, i.e. that solve the task through a sound process. Next to it are the pass rate, the **process quality** (the average quality, 0–100, of the entry's passing runs with every task counting equally, comparing them with known-good runs of the same task), the share of Ideal, Solid, Different route and Lucky passes, and the share of **Unlucky fails** (failing runs that score in the Ideal band). The page also compares the two harnesses on equal terms. Each earlier version keeps its own page, linked from the leaderboard's Versions panel; [`CHANGELOG.md`](CHANGELOG.md) lists what each version changed.
 
@@ -8,33 +8,30 @@ You submit only your agent's runs.
 
 **Tasks:** 100 tasks from **SWE-bench Verified**. `python leaderboard/submit.py tasks` prints them.
 
-**References.** For each task, runs are compared with reference PTAs built from passing runs of that task by 12 models in both harnesses: 2,672 runs in total. Each PTA is built from up to 5 of these runs (fewer on the few tasks with fewer passing runs).
+**References.** For each task, runs are compared with reference PTAs built from passing runs of that task by the 8 models in the table's setup, in both harnesses: 2,558 runs in total. Each PTA is built from up to 5 of these runs (fewer on the few tasks with fewer passing runs).
 
 | Model | Harness | Reference runs |
 |---|---|---|
-| Claude Opus 5.5 | OpenHands · GitHub Copilot CLI | 309 · 294 |
-| Claude Sonnet 5.5 | OpenHands · GitHub Copilot CLI | 242 · 244 |
-| GPT-6.3 Astra | OpenHands · GitHub Copilot CLI | 210 · 224 |
-| GPT-6.2 Sol | OpenHands · GitHub Copilot CLI | 212 · 213 |
-| GPT-5.3-Codex | OpenHands · GitHub Copilot CLI | 122 · 146 |
-| Claude Sonnet 4.5 | OpenHands | 86 |
-| Claude Opus 4.5 | OpenHands | 84 |
-| GPT-5.2-Codex | OpenHands | 73 |
-| Claude Opus 4.6 | OpenHands | 73 |
-| GPT-4.1 | OpenHands | 50 |
-| Gemini 2.5 Pro | OpenHands | 47 |
-| GPT-4o | OpenHands | 43 |
+| Claude Opus 5.5 | OpenHands · GitHub Copilot CLI | 274 · 271 |
+| Claude Sonnet 5.5 | OpenHands · GitHub Copilot CLI | 237 · 214 |
+| GPT-6.2 Sol | OpenHands · GitHub Copilot CLI | 195 · 199 |
+| GPT-6.3 Astra | OpenHands · GitHub Copilot CLI | 197 · 182 |
+| GPT-5.3-Codex | OpenHands · GitHub Copilot CLI | 129 · 141 |
+| Claude Opus 4.5 | OpenHands | 207 |
+| Claude Opus 4.6 | OpenHands | 192 |
+| GPT-4.1 | OpenHands | 120 |
 
 **How your runs are scored:**
 - You only send your own agent's runs. They are never added to any reference, and you don't need to send any extra runs.
 - A model on the table is never compared with its own runs, in either harness, because its own runs would make it look better than it is.
+- Reference runs come from the models on the table, all in the same setup as the table: OpenHands with the pinned harness and its prompt, and GitHub Copilot CLI.
 - The five runs of a reference follow fixed rules: one run per model before any model gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. Which model and which run come first is shuffled for each task.
 - Your runs are compared with the reference set of each model on the table in turn, and the scores are averaged. So your agent is scored against the same references as the entries already on the table.
 - This is repeated for five fixed shuffles, the same for everyone; a run's score is the average of the five.
 
 Two files hold the references:
-- [`references/v2.json`](references/v2.json) lists the exact runs in every reference set, with the SHA-256 of each run's trace.
-- The **reference pack** holds the traces of the newer models' reference runs (the older models' runs are in [`agentlens-bench/`](../agentlens-bench)). `python leaderboard/v2/reference_pack.py fetch` downloads it from the release and checks every file.
+- [`references/v2.1.json`](references/v2.1.json) lists the exact runs in every reference set, with the SHA-256 of each run's trace.
+- The **reference pack** holds the traces of the reference runs. `python leaderboard/v2/reference_pack.py fetch` downloads it from the release and checks every file.
 
 ## Submit your agent
 
@@ -192,12 +189,12 @@ python leaderboard/verify_submission.py verify leaderboard/submissions/my-agent 
 ## How scores are computed
 
 Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five passing runs of that task.
-- **Which runs:** a model on the table is scored only against runs from other models, in either harness ([`v2/references.py`](v2/references.py)): one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. The exception is the fallback rule: when fewer than 2 runs from other models pass a task, the reference also uses the model's own runs. A task no model passes has no reference: its runs are not scored, and count as a pass (a clean one) or a fail.
+- **Which runs:** reference runs come from the models on the table, in the table's setup, and a model on the table is scored only against runs from other models, in either harness ([`v2/references.py`](v2/references.py)): one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models. The exception is the fallback rule: when fewer than 2 runs from other models pass a task, the reference also uses the model's own runs. A task no model passes has no reference: its runs are not scored, and count as a pass (a clean one) or a fail.
 - **Your runs:** a submitted run is scored against the reference set of each model on the table, in turn, and the scores are averaged within each draw, so every task still counts once ([`v2/board.py`](v2/board.py)). Submitters send only their own runs; they are never added to a reference.
 - **Draws:** every run is scored under five fixed draws (seeds 42, 1, 2, 3, 4); a run's score is their average.
-- **Where the rules are:** the donor lists for every draw, task and model are in [`references/v2.json`](references/v2.json).
+- **Where the rules are:** the donor lists for every draw, task and model are in [`references/v2.1.json`](references/v2.1.json).
 
-**Version 2** ([`scoring.py`](scoring.py)): quality = 0.75 × reference match + 0.25 × edit location. Neither part includes the outcome.
+**Version 2.x** ([`scoring.py`](scoring.py), rule `v2`): quality = 0.75 × reference match + 0.25 × edit location. Neither part includes the outcome.
 - **Steps:** each tool call is a step, and each command of a terminal call that runs several is a step of its own, for the scored run and the reference runs alike ([`commands.py`](commands.py)).
   - A terminal call that runs several commands (joined with `&&`, `;` or line breaks) is one step per command. Each keeps its part of the output where the agent printed a header between them.
   - Changing directory, environment setup and printed headers are not steps. A loop, `if` block, pipeline or heredoc is one step.
@@ -214,15 +211,15 @@ Each task's reference is a Prefix Tree Acceptor (PTA) merged from up to five pas
   - Only reference runs are used, so no official solution is needed.
   - A run with no detected edit (or a task where no reference run made a detected edit) is scored on the reference match alone.
 
-**Tiers:** each run gets one tier, from its quality score averaged over the draws. A passing run is **Ideal** at 76 and above and **Solid** from 65. Below 65 it is a **Different route** when it changed all the code one reference run changed (its best edit location over the draws is 100) on a task the entry passes in at least 80% of its runs, and **Lucky** otherwise. A failing run is an **Unlucky fail** at 76 and above (it went about the fix soundly and still failed), **Partial-fail** from 65 to 76, and **Off-track** otherwise.
+**Tiers:** each run gets one tier, from its quality score averaged over the draws. A passing run is **Ideal** at 77 and above and **Solid** from 68. Below 68 it is a **Different route** when it changed all the code one reference run changed (its best edit location over the draws is 100) on a task the entry passes in at least 80% of its runs, and **Lucky** otherwise. A failing run is an **Unlucky fail** at 77 and above (it went about the fix soundly and still failed), **Partial-fail** from 68 to 77, and **Off-track** otherwise.
 
 **How the cutoffs are set:** each tier is as wide as the evidence allows: the widest band in which being in the tier is at least twice as likely for runs that have the tier's property as for runs that do not, with a 95% interval above 1 ([`v2/cutoffs.py`](v2/cutoffs.py)). Lucky's property is a patch that fails independent tests of the issue; Ideal's is a process that blind judges rate sound. The scoring page shows the evidence.
 
 **Ranking:** the table is ordered by **clean pass rate**, the share of runs that pass and are not Lucky (a Different route counts as clean), shown with a 95% interval for re-running the same tasks.
 
-**Every task counts equally.** Each task has weight 1 in every percentage, shared by its runs, and a task an entry has no runs on counts as one failed run. Every entry on the 100-task table has 5 runs of every task, and a submission must have **exactly 5 runs of every task** (`submit.py run` makes 5 attempts by default, and `check`/`publish` refuse any other count).
+**Every task counts equally.** Each task has weight 1 in every percentage, shared by its runs, and a task an entry has no runs on counts as one failed run. A run that uses up its step budget, or does not finish, is a failed run. Every entry on the 100-task table has 5 runs of every task, and a submission must have **exactly 5 runs of every task** (`submit.py run` makes 5 attempts by default, and `check`/`publish` refuse any other count).
 
-[`CHANGELOG.md`](CHANGELOG.md) lists what each version changed. [`v2/README.md`](v2/README.md) describes how version 2 is built.
+[`CHANGELOG.md`](CHANGELOG.md) lists what each version changed. [`v2/README.md`](v2/README.md) describes how version 2.x is built.
 
 ## For maintainers
 
@@ -230,10 +227,11 @@ All scripts run from the repository root.
 
 | Step | Command | Needs |
 |---|---|---|
-| Prepare the v2 runs from the platform's batch bundles, and the run table | `python leaderboard/v2/prepare_runs.py <data>` | SDK |
+| Prepare the v2 runs from the platform's batch bundles, and the current version's run table | `python leaderboard/v2/prepare_runs.py <data>` | SDK |
 | Score every v2 run against its references | `python leaderboard/v2/score_v2.py <data> --workers 8` | SDK |
+| Check the cutoffs on the blind review's runs (again after the cutoffs) | `python leaderboard/v2/blind_review.py evaluate <data>` | standard library |
 | Set the tier cutoffs and measure what the tiers mean | `python leaderboard/v2/cutoffs.py` and `python leaderboard/v2/tier_evidence.py` | standard library |
-| Publish the v2 references and build the reference pack (upload it as the release's asset) | `python leaderboard/v2/reference_pack.py publish <data> --archive` | standard library |
+| Publish the references and build the reference pack (upload it as the release's asset) | `python leaderboard/v2/reference_pack.py publish <data> --archive` | standard library |
 | Regenerate the donor lists of the earlier versions (1.x) | `python leaderboard/build_references.py` | standard library |
 | Score the earlier versions' baseline runs under a version 1.x (a few minutes with 8 workers) | `python leaderboard/score.py --version v1.3 --workers 8` | SDK |
 | Score the submissions on the leaderboard under a new version, from their archives | `python leaderboard/rescore_submissions.py --version v1.3` | SDK |
@@ -248,15 +246,16 @@ All scripts run from the repository root.
 (reading its exports, its own checks, and the OpenHands runner). [`docs/EXTENDING.md`](../docs/EXTENDING.md)
 lists the files to add for another harness or benchmark.
 
-**Adding runs to version 2** (more tasks for a model, or new models):
-1. Add the platform's batch bundles and their grades to the data folder, and prepare the runs: `python leaderboard/v2/prepare_runs.py <data>`. This rewrites `results/v2_runs.csv`.
-2. Score every run again, since new runs change the references: `python leaderboard/v2/score_v2.py <data> --workers 8`.
-3. Refresh the tier cutoffs and their evidence: `python leaderboard/v2/cutoffs.py` and `python leaderboard/v2/tier_evidence.py`, with `--validation` pointing to the differential tests and judge ratings.
-4. Publish the references and build the pack: `python leaderboard/v2/reference_pack.py publish <data> --archive`. Upload the archive as the new release's asset, and set its URL in `references/v2.json`.
-5. Score the version 2 submissions against the new references: `python leaderboard/rescore_submissions.py --version v2`.
-6. Run `build.py` and the tests, and add the changes to `CHANGELOG.md`.
+**Adding runs: a new version 2.x** (more tasks for a model, or new models). New runs change the references, so they make a new version, and the current one keeps its page:
+1. Add an entry to the top of `versions.json` with `"board": "v2"` (e.g. `v2.2`), set `"current"` to it, and list its `changes`. Its files are named by its id (`v2/board.py`: `results/<id>_scores.csv`, `results/<id>_runs.csv`, `references/<id>.json` and so on).
+2. Add the platform's batch bundles and their grades to the data folder, and prepare the runs: `python leaderboard/v2/prepare_runs.py <data>`. This writes the new version's run table.
+3. Score every run: `python leaderboard/v2/score_v2.py <data> --workers 8`.
+4. Check the cutoffs on the blind review's runs, set the cutoffs and measure the tiers: `blind_review.py evaluate <data> --cutoffs <the previous version's cutoffs>`, then `cutoffs.py` and `tier_evidence.py` (with `--validation` pointing to the differential tests and judge ratings), then `blind_review.py evaluate <data>` again.
+5. Publish the references and build the pack: `python leaderboard/v2/reference_pack.py publish <data> --archive`. Upload the archive as the new release's asset, and set its URL in `references/<id>.json`.
+6. Score the submissions on the table against the new references: `python leaderboard/rescore_submissions.py --version <id>`.
+7. Run `build.py` and the tests, and add the version to `CHANGELOG.md`.
 
-A model and harness appear on the table once they have version 2 runs on all 100 tasks.
+A model and harness appear on the table once they have 5 version 2 runs of every task.
 
 **Releasing a new version:**
 1. Add its scoring rule to `scoring.py`.

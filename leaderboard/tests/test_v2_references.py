@@ -120,6 +120,15 @@ class ReferenceRules(unittest.TestCase):
         self.assertFalse(fallback)
         self.assertEqual({d["model"] for d in donors}, {"solo"})
 
+    def test_only_the_given_donors_are_drawn_and_every_model_is_scored(self):
+        runs = full_task()
+        old_setup = runs_for("t", {("v1-only", "older", "openhands"): 4}, random.Random(3))
+        tab = references.table(runs + old_setup, donors=runs)
+        for seed, draw in tab.items():
+            self.assertIn("v1-only", draw["t"])                       # its runs are scored...
+            for entry in draw["t"].values():                          # ...but never drawn
+                self.assertFalse({d for d in entry["donors"] if d.startswith("openhands/v1-only/")})
+
 
 class ReferenceOptions(unittest.TestCase):
     def test_the_scored_run_is_never_its_own_donor(self):

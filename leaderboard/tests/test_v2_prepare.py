@@ -111,6 +111,45 @@ class PrepareRuns(unittest.TestCase):
         self.assertIn("1 of 2 graded runs prepared", out)
         self.assertIn("grades.csv says 'gpt-6.2-sol'", out)
 
+    def test_a_run_that_used_up_its_step_budget_is_a_failed_run_without_a_trajectory(self):
+        log = b"... ConversationRunError: Conversation run failed for id=x: MaxIterationsReached: Agent reached maximum " \
+              b"iterations limit (100).\n"
+        self.bundle("openhands", "claude-opus-4.5", 1, "444",
+                    {TASK: zip_bytes({"output/agent.log": log, "output/error.json": b"{}"})}, "claude-opus-4.5")
+        self.bundle("openhands", "claude-opus-4.5", 2, "555",
+                    {TASK: zip_bytes({"output/agent.log": b"something else went wrong\n"})}, "claude-opus-4.5")
+        with (self.data / "grades.csv").open("a", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["openhands", "claude-opus-4.5", 1, TASK, "444", "swebench@2.0.2", "fail", "fail", "yes"])
+            w.writerow(["openhands", "claude-opus-4.5", 2, TASK, "555", "swebench@2.0.2", "fail", "fail", "yes"])
+            w.writerow(["openhands", "claude-opus-4.5", 3, TASK, "666", "swebench@2.0.2", "", "no result", "yes"])
+        out = self.prepare()
+        self.assertIn("4 of 5 graded runs prepared", out)                  # the "no result" row is a failed run
+        self.assertIn("(1 without a trajectory: step limit; 1 without a result, counted as failed)", out)
+        self.assertIn("no result (a failed run): openhands/claude-opus-4.5/attempt-3", out)
+        self.assertIn("openhands/claude-opus-4.5/attempt-2/django__django-10880: no output.jsonl", out)
+        rows = {r["run_id"]: r for r in csv.DictReader((self.data / "runs.csv").open())}
+        self.assertEqual(tuple(rows["444"][k] for k in ("passed", "trace", "steps", "note")), ("False", "", "100", "step limit"))
+        self.assertEqual(tuple(rows["666"][k] for k in ("passed", "trace", "note")), ("False", "", "no result"))
+        table = {r["id"]: r for r in csv.DictReader((self.data / "v2_runs.csv").open())}
+        run = table[f"openhands/claude-opus-4.5/attempt-1/{TASK}"]
+        self.assertEqual((run["model"], run["passed"]), ("opus-4.5", "False"))    # the model's v1 name
+
+    def test_a_credential_in_the_trajectory_is_redacted(self):
+        shutil.rmtree(self.data / "openhands")
+        key = "ghu_" + "A1b2C3d4" * 5
+        history = json.loads(json.dumps(v1_history(TASK)).replace("def merge(a, b):", f"LLM_API_KEY={key}", 1))
+        row = {"instance_id": TASK, "history": history, "test_result": {"git_patch": PATCH}}
+        self.bundle("openhands", "gpt-6.2-sol", 1, "222",
+                    {TASK: zip_bytes({"output/output.jsonl": (json.dumps(row) + "\n").encode()})}, "gpt-6.2-sol")
+        self.prepare()
+        run = next(r for r in csv.DictReader((self.data / "runs.csv").open()) if r["harness"] == "openhands")
+        self.assertEqual(run["note"], "credential redacted")
+        for name in ("trajectory", "trace"):
+            text = (self.data / run[name]).read_text()
+            self.assertNotIn(key, text)
+            self.assertIn("<redacted>", text)
+
 
 if __name__ == "__main__":
     unittest.main()

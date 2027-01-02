@@ -2,7 +2,17 @@
 
 The [leaderboard](https://agentlens-framework.github.io/agentlens/leaderboard.html) shows the current version. Each earlier version keeps its own page, linked from the leaderboard's Versions panel, which also lists the changes made since. Versions are listed in [`versions.json`](versions.json), and [`scoring.py`](scoring.py) defines how each one scores a run.
 
-## Version 2 (current)
+## Version 2.1 (current)
+
+- **Four more entries.** Claude Opus 4.5, Claude Opus 4.6, GPT-4.1 and GPT-5.3-Codex on OpenHands join the table, each with 5 runs of every task in the same OpenHands setup as the other entries: the pinned harness, its prompt and a 100-step budget.
+- **References from the table's setup** ([`v2/references.py`](v2/references.py), [`references/v2.1.json`](references/v2.1.json)). Reference runs come from the 8 models in the current setup, in both harnesses: 2,558 runs, with older and newer models taking turns on every task. A model is never scored against its own runs, under any name. The reference pack is a release asset, as before.
+- **Tier cutoffs from the evidence on these references** ([`v2/cutoffs.py`](v2/cutoffs.py)): Lucky below 68, Ideal from 77 (the widest band that meets the rule on both blind reviews), Partial-fail from 68. The scoring page shows the evidence.
+- **A run that uses up its step budget, or does not finish, is a failed run.**
+- **The harness comparison shows each harness's runs on the table.**
+- **Each version 2.x has its own files** (`results/<id>_*`, `references/<id>.json`) and reference pack ([`v2/board.py`](v2/board.py)); Version 2 keeps its page. Submissions go to the current version.
+- **What stays the same.** The 100 tasks, the scoring rule, one tier per run with Different route, and the ranking by clean pass rate.
+
+## Version 2
 
 - **100 tasks and two harnesses.** 100 tasks from SWE-bench Verified, with five models run 5 times on every task in both OpenHands and GitHub Copilot CLI. Each entry is a model in a harness, the table has a filter by harness, and a section compares the harnesses on equal terms (each model that ran in both, on the tasks it ran in both).
 - **References from every model and both harnesses** ([`v2/references.py`](v2/references.py)). A model is never scored against its own runs, in either harness. The five runs of a reference take one run per model before any model gives a second, older and newer models in turn, and the two harnesses in turn where both have passing runs from at least two models. A task no model passes has no reference: its runs are not scored, and count as a pass or a fail.

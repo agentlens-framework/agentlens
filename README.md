@@ -54,7 +54,8 @@ Each version is a [GitHub release](https://github.com/agentlens-framework/agentl
 
 | Version | Contents |
 |---|---|
-| [v2](https://github.com/agentlens-framework/agentlens/releases/tag/v2) (latest) | Leaderboard version 2: 100 tasks, OpenHands and GitHub Copilot CLI runs, references from every model and both harnesses, one tier per run with the new Different route tier and cutoffs set from evidence, and submissions in any harness |
+| [v2.1](https://github.com/agentlens-framework/agentlens/releases/tag/v2.1) (latest) | Leaderboard version 2.1: Claude Opus 4.5, Claude Opus 4.6, GPT-4.1 and GPT-5.3-Codex on OpenHands join the table, references from the models in the table's setup, and tier cutoffs from the evidence on them |
+| [v2](https://github.com/agentlens-framework/agentlens/releases/tag/v2) | Leaderboard version 2: 100 tasks, OpenHands and GitHub Copilot CLI runs, references from every model and both harnesses, one tier per run with the new Different route tier and cutoffs set from evidence, and submissions in any harness |
 | [v1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.3) | Leaderboard version 1.3: edits made with shell commands compared as edits, and verification counted only after a run's first code change; submissions on the leaderboard scored under it |
 | [v1.2](https://github.com/agentlens-framework/agentlens/releases/tag/v1.2) | Leaderboard version 1.2: terminal steps compared action by action, however an agent groups its commands, and commands compared by what they run; submissions on the leaderboard scored under it |
 | [v1.1.3](https://github.com/agentlens-framework/agentlens/releases/tag/v1.1.3) | Submission tools: importing runs you already have (Copilot CLI and OpenHands exports), CI evaluating every patch itself with stricter integrity checks, and submissions merging by themselves once a maintainer approves; scores are those of v1.1 |

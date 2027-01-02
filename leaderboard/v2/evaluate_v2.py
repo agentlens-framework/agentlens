@@ -38,7 +38,7 @@ sys.path.insert(0, str(HERE.parent))
 import build  # noqa: E402
 from compare_versions import auc, pearson, ranks  # noqa: E402
 
-from v2 import pool  # noqa: E402
+from v2 import board, pool  # noqa: E402
 
 V13 = HERE.parent / "results" / "v1.3_scores.csv"
 V13_TH = {"ideal_min": 79, "lucky_max": 61, "partial_fail_min": 58}
@@ -160,7 +160,7 @@ def standings(rows: list[dict], th: dict, tasks: list[str], key) -> list[dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("data", type=Path)
-    ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
+    ap.add_argument("--scores", type=Path, default=board.files()["scores"])
     ap.add_argument("--compare", type=Path, help="another scores file to compare with (e.g. the v1 donor pool)")
     ap.add_argument("--judges", type=Path, help="folder with judge_key.json and labels/ (version 1 process ratings)")
     ap.add_argument("--workers", type=int, default=8)

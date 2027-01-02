@@ -3,8 +3,8 @@
 The current version (versions.json) is website/leaderboard.html; every earlier
 version gets its own page, website/leaderboard-<id>.html, built from the same
 template with that version's table, scoring method, and the changes made since.
-A version with "board": "v2" (AgentLens-Bench v2) is built by v2/build_v2.py:
-its board and, when it is the current version, the scoring page (website/scoring.html).
+A version with "board": "v2" (AgentLens-Bench v2: Version 2, 2.1, ...) is built by
+v2/build_v2.py from its own files: its board and, when it is the current version, the scoring page (website/scoring.html).
 A "Versions" side panel links them all. For each version: baseline scores come from
 the version's scores file (written by score.py), and submitted agents from
 leaderboard/submissions/<name>/: metadata.json and scores.csv (written by
@@ -421,7 +421,7 @@ def nav_items(v: dict, current_id: str) -> list[dict]:
     current = v["id"] == current_id
     if v.get("board") == "v2":
         from v2 import build_v2
-        return build_v2.v2_nav(page_name(v["id"], current), current)
+        return build_v2.v2_nav(page_name(v["id"], current), current, v["id"])
     return [{"id": v["id"], "label": v["label"], "current": current, "url": page_name(v["id"], current)}]
 
 
@@ -451,7 +451,10 @@ def main() -> None:
         current = v["id"] == current_id
         if v.get("board") == "v2":
             from v2 import build_v2
-            written += build_v2.build_pages(OUT, nav, page_name(v["id"], current))
+            written += build_v2.build_pages(
+                OUT, nav, page_name(v["id"], current), version=v["id"], scoring_page=current, current=current,
+                current_url=page_name(current_id, True),
+                changes_since=[] if current else [{"label": n["label"], "changes": n["changes"]} for n in ordered[:i]])
             continue
         data = {
             **common,

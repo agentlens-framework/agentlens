@@ -211,4 +211,4 @@ __marimo__/
 leaderboard/results/*.parts/
 
 # the v2 reference pack (fetched with leaderboard/v2/reference_pack.py fetch; published separately)
-agentlens-bench-v2/
+agentlens-bench-v2*/

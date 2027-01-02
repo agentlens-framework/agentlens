@@ -40,6 +40,7 @@ from statistics import mean
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+from v2 import board  # noqa: E402
 from v2 import cutoffs as C  # noqa: E402
 
 SEED = 2026
@@ -58,7 +59,7 @@ def band_of(q: float, edges: list[float]) -> int:
 
 
 def sample(data: Path, th: dict) -> list[dict]:
-    with (HERE.parent / "results" / "v2_scores.csv").open(newline="", encoding="utf-8") as f:
+    with board.files()["scores"].open(newline="", encoding="utf-8") as f:
         rows = [r for r in csv.DictReader(f) if r["source"] == "v2" and r["passed"] == "True" and r["quality_score"] != ""]
     per = defaultdict(list)
     meta = {}
@@ -144,7 +145,7 @@ def current_scores() -> dict[str, float]:
     """Each run's mean score over the draws, from the current scores file (the sample keeps the score bands it was
     drawn by, which fix its weights; the analysis uses the runs' current scores)."""
     per = defaultdict(list)
-    with (HERE.parent / "results" / "v2_scores.csv").open(newline="", encoding="utf-8") as f:
+    with board.files()["scores"].open(newline="", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             if r["quality_score"] != "":
                 per[r["run"]].append(float(r["quality_score"]))
@@ -232,7 +233,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["sample", "render", "evaluate"])
     ap.add_argument("data", type=Path)
-    ap.add_argument("--cutoffs", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json")
+    ap.add_argument("--cutoffs", type=Path, default=board.files()["cutoffs"])
     args = ap.parse_args()
     th = json.loads(args.cutoffs.read_text(encoding="utf-8"))["cutoffs"]
     review = args.data / "review"
@@ -258,8 +259,8 @@ def main() -> None:
         print(f"rendered {len(key)} runs into {(len(key) + BATCH - 1) // BATCH} batches in {out}")
     else:
         res = evaluate(review, th)
-        write_runs(review, HERE.parent / "results" / "v2_blind_review_runs.csv")
-        (HERE.parent / "results" / "v2_blind_review.json").write_text(json.dumps(res, indent=1, default=str) + "\n")
+        write_runs(review, board.files()["review_runs"])
+        board.files()["review"].write_text(json.dumps(res, indent=1, default=str) + "\n")
         print(json.dumps(res, indent=1, default=str))
 
 
