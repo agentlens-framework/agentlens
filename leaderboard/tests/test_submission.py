@@ -776,11 +776,11 @@ class VersionTests(unittest.TestCase):
         self.assertIn(versions["current"], ids)
         self.assertEqual(sc.CURRENT, versions["current"])
         for v in versions["versions"]:
-            if v.get("board") == "v2":   # version 2 keeps its scores, cutoffs and references in results/ and references/
+            if v.get("board") == "v2":   # a version 2.x keeps its scores, cutoffs and references in results/ and references/
                 from v2 import board
-                for f in ("results/v2_scores.csv", "results/v2_cutoffs.json", "results/v2_runs.csv", "references/v2.json"):
-                    self.assertTrue((HERE.parent / f).is_file(), f)
-                th = board.config()["thresholds"]
+                for key in ("scores", "cutoffs", "runs", "evidence", "references"):
+                    self.assertTrue(board.files(v["id"])[key].is_file(), board.files(v["id"])[key])
+                th = board.config(v["id"])["thresholds"]
                 self.assertLess(th["lucky_max"], th["ideal_min"])
                 self.assertTrue(v["changes"])
                 continue

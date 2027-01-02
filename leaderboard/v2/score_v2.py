@@ -4,8 +4,12 @@ Every run (the v1 runs of the older models and the v2 runs of every model, passi
 draw against the reference built from its donors (references.py) with the version 2 scoring rule (scoring.py,
 version "v2"). Writes one row per run and draw, and the donor table it used.
 
---donors v1 restricts the donors to the v1 runs (the version 1 reference pool), on the tasks that have v1 runs, to
-measure what the new pool changes with the scoring rule held fixed.
+The donors are the passing v2 runs: every model in the current setup (the pinned OpenHands harness and its prompt,
+and Copilot CLI). The v1 runs, from the version 1 setup, are scored (the tier evidence is measured on them) but are
+not donors. A run that left no trajectory is a failed run without a score.
+
+--donors all also takes the v1 runs as donors, and --donors v1 only them (the version 1 reference pool, on the tasks
+that have v1 runs), to measure what the pool changes with the scoring rule held fixed.
 
 Usage (requires the SDK: pip install ./sdk):
     python leaderboard/v2/score_v2.py /path/to/agentlens-v2-data --workers 8
@@ -29,7 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from v2 import pool, references  # noqa: E402
+from v2 import board, pool, references  # noqa: E402
 
 VERSION = "v2"
 FIELDS = ["run", "task", "model", "harness", "era", "source", "passed", "draw", "quality_score", "reference_score",
@@ -55,13 +59,17 @@ def score_unit(unit: tuple) -> tuple[list[dict], float, float]:
     refs: dict[tuple, object] = {}
     out = []
 
-    def unscored(r: dict) -> dict:
-        """A run with no reference: no other passing run of the task exists. It keeps its pass/fail, no score."""
+    def unscored(r: dict, why: str = "no reference") -> dict:
+        """A run with no reference (no other passing run of the task exists) or no trajectory. It keeps its
+        pass/fail, no score."""
         return {"run": r["id"], "task": task, "model": r["model"], "harness": r["harness"], "era": r["era"],
                 "source": r["source"], "passed": r["passed"], "draw": seed, "quality_score": "", "reference_score": "",
-                "location_score": "", "k": 0, "fallback": True, "core_fallback": "no reference"}
+                "location_score": "", "k": 0, "fallback": why == "no reference", "core_fallback": why}
 
     for r in sorted(task_runs, key=lambda r: r["id"]):
+        if not r["trace"]:
+            out.append(unscored(r, "no trajectory"))
+            continue
         entry = draw.get(r["model"])
         key = tuple(entry["donors"]) if entry else ()
         if r["id"] in key:              # a fallback that drew the scored run itself: draw again without it
@@ -86,13 +94,15 @@ def score_unit(unit: tuple) -> tuple[list[dict], float, float]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("data", type=Path, help="the v2 data folder (runs.csv, runs/), see prepare_runs.py")
-    ap.add_argument("--donors", choices=("all", "v1"), default="all", help="which runs may be donors (default: all)")
+    ap.add_argument("--donors", choices=("current", "all", "v1"), default="current",
+                    help="which runs may be donors (default: current, the v2 runs)")
     ap.add_argument("--candidates", choices=("all", "v1"), default="all", help="which runs to score (default: all)")
     ap.add_argument("--seeds", type=lambda x: tuple(int(v) for v in x.split(",")), default=references.SEEDS,
                     help="experiment: other draws (comma-separated seeds)")
     ap.add_argument("--any-model-order", action="store_true",
                     help="experiment: take donors in the draw's order without preferring unused models")
-    ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
+    ap.add_argument("--out", type=Path, default=board.files()["scores"],
+                    help="scores file (default: the current version's, results/<id>_scores.csv)")
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
     runs = pool.load(args.data.resolve())
@@ -107,13 +117,14 @@ def main() -> None:
                 for m in {r["model"] for r in runs if r["task"] == task}:
                     entries.setdefault(m, entries["_submission"])
     else:
-        tab = references.table(runs, seeds=args.seeds, one_per_model=not args.any_model_order)
-    byid = {r["id"]: r for r in runs}                 # every run can be a donor
+        donor_runs = [r for r in runs if args.donors == "all" or r["source"] == "v2"]
+        tab = references.table(runs, seeds=args.seeds, one_per_model=not args.any_model_order, donors=donor_runs)
+    byid = {r["id"]: r for r in runs}
     by_task = defaultdict(list)                       # the runs to score
     for r in runs:
         if args.candidates == "all" or r["source"] == args.candidates:
             by_task[r["task"]].append(r)
-    donor_ids = frozenset(r["id"] for r in (donor_runs if args.donors == "v1" else runs))
+    donor_ids = frozenset(r["id"] for r in donor_runs)
     units = [(seed, task, by_task[task], tab[seed][task], byid, not args.any_model_order, donor_ids)
              for seed in tab for task in sorted(by_task)]
     # each task-draw's rows are kept in parts/ as soon as it is scored, so a run that stops can be resumed

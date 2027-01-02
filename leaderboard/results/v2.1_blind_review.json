@@ -1,0 +1,230 @@
+{
+ "judges": [
+  "opus",
+  "sonnet"
+ ],
+ "runs": 301,
+ "sampled": 301,
+ "bands": [
+  {
+   "band": "below 61",
+   "runs": 60,
+   "rating": 3.7583333333333333,
+   "rating_interval": [
+    3.5,
+    4.016666666666667
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.5166666666666667,
+   "not_earned_interval": [
+    0.3333333333333333,
+    0.7241379310344828
+   ],
+   "purposeful": 0.18333333333333332,
+   "purposeful_interval": [
+    0.04411764705882353,
+    0.34545454545454546
+   ]
+  },
+  {
+   "band": "61\u201370",
+   "runs": 70,
+   "rating": 3.914285714285714,
+   "rating_interval": [
+    3.7803030303030303,
+    4.043478260869565
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.32857142857142857,
+   "not_earned_interval": [
+    0.2153846153846154,
+    0.42857142857142855
+   ],
+   "purposeful": 0.22857142857142856,
+   "purposeful_interval": [
+    0.12857142857142856,
+    0.328125
+   ]
+  },
+  {
+   "band": "70\u201376",
+   "runs": 70,
+   "rating": 4.207142857142857,
+   "rating_interval": [
+    4.069230769230769,
+    4.328767123287672
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.2,
+   "not_earned_interval": [
+    0.1,
+    0.3125
+   ],
+   "purposeful": 0.4142857142857143,
+   "purposeful_interval": [
+    0.29850746268656714,
+    0.5217391304347826
+   ]
+  },
+  {
+   "band": "76\u201382",
+   "runs": 70,
+   "rating": 4.192857142857143,
+   "rating_interval": [
+    4.064285714285714,
+    4.327586206896552
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.08571428571428572,
+   "not_earned_interval": [
+    0.015873015873015872,
+    0.1643835616438356
+   ],
+   "purposeful": 0.32857142857142857,
+   "purposeful_interval": [
+    0.208955223880597,
+    0.463768115942029
+   ]
+  },
+  {
+   "band": "from 82",
+   "runs": 31,
+   "rating": 4.403225806451613,
+   "rating_interval": [
+    4.242857142857143,
+    4.583333333333333
+   ],
+   "bad": 0,
+   "bad_interval": [
+    0,
+    0
+   ],
+   "not_earned": 0.03225806451612903,
+   "not_earned_interval": [
+    0,
+    0.07317073170731707
+   ],
+   "purposeful": 0.5161290322580645,
+   "purposeful_interval": [
+    0.36363636363636365,
+    0.6923076923076923
+   ]
+  }
+ ],
+ "agreement": {
+  "within_one_point": 1,
+  "same_label": 0.867109634551495
+ },
+ "lucky_cutoff": {
+  "bad": {
+   "n_in": 90,
+   "n_out": 211,
+   "rate_in": NaN,
+   "rate_out": NaN,
+   "relative_risk": NaN,
+   "sensitivity": NaN,
+   "specificity": NaN,
+   "lr_positive": NaN,
+   "lr_negative": NaN,
+   "lr_interval": [
+    NaN,
+    NaN
+   ]
+  },
+  "not_earned": {
+   "n_in": 90,
+   "n_out": 211,
+   "rate_in": 0.37392539214017906,
+   "rate_out": 0.17273509374753906,
+   "relative_risk": 2.1647331994197407,
+   "sensitivity": 0.21351718129575983,
+   "specificity": 0.9133154856453375,
+   "lr_positive": 2.4631525352056767,
+   "lr_negative": 0.8611294027808157,
+   "lr_interval": [
+    1.1902320714091312,
+    6.661882233712505
+   ]
+  }
+ },
+ "ideal_cutoff": {
+  "sound": {
+   "n_in": 61,
+   "n_out": 240,
+   "rate_in": 0.9348241675187838,
+   "rate_out": 0.7769855412195921,
+   "relative_risk": 1.2031422953526794,
+   "sensitivity": 0.20501062330138858,
+   "specificity": 0.9410524904920696,
+   "lr_positive": 3.4778504641287338,
+   "lr_negative": 0.8447874956294065,
+   "lr_interval": [
+    1.5972388310699377,
+    66.5189375817901
+   ]
+  },
+  "purposeful": {
+   "n_in": 61,
+   "n_out": 240,
+   "rate_in": 0.4904636998177215,
+   "rate_out": 0.3298147230533681,
+   "relative_risk": 1.4870885546803148,
+   "sensitivity": 0.24169969747371411,
+   "specificity": 0.859875557692875,
+   "lr_positive": 1.7248931984610962,
+   "lr_negative": 0.8818721450355853,
+   "lr_interval": [
+    0.8976238095934719,
+    3.1173893690011805
+   ]
+  }
+ },
+ "auroc": {
+  "not_earned": [
+   0.6269954771394494,
+   0.5443209273308507,
+   0.7101392094411016
+  ],
+  "purposeful": [
+   0.5578675902051476,
+   0.47269399612080004,
+   0.6533224366193129
+  ]
+ },
+ "refit": {
+  "lucky_not_earned": 65.81056409099618,
+  "ideal_purposeful": 88.03962015799097
+ },
+ "by_family": {
+  "Claude, band 0": 4.166666666666667,
+  "Claude, band 1": 4.409090909090909,
+  "Claude, band 2": 4.515625,
+  "Claude, band 3": 4.211538461538462,
+  "Claude, band 4": 4.46,
+  "GPT, band 0": 3.5833333333333335,
+  "GPT, band 1": 3.6875,
+  "GPT, band 2": 3.9473684210526314,
+  "GPT, band 3": 4.138888888888889,
+  "GPT, band 4": 4.166666666666667
+ },
+ "by_harness": {
+  "copilot-cli": 4.048611111111111,
+  "openhands": 4.082802547770701
+ }
+}

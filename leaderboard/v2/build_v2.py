@@ -35,7 +35,7 @@ sys.path.insert(0, str(HERE.parent))
 import build  # noqa: E402
 import protocol  # noqa: E402
 
-from v2 import evaluate_v2, explainer, pool, references  # noqa: E402
+from v2 import board, cutoffs, evaluate_v2, explainer, pool, references  # noqa: E402
 
 SUBMISSIONS = HERE.parent / "submissions"
 
@@ -114,14 +114,16 @@ def rank_entries(entries: list[dict]) -> list[dict]:
     return sorted(entries, key=lambda e: e["rank"])
 
 
-def submission_entries(th: dict, tasks: list[str], annotations: dict, submissions: Path = SUBMISSIONS) -> list[dict]:
-    """Submitted entries of version 2: folders whose metadata.json says leaderboard_version v2 (scores.csv), or
-    that were rescored under it (scores-v2.csv). The harness comes from metadata.json."""
+def submission_entries(th: dict, tasks: list[str], annotations: dict, submissions: Path = SUBMISSIONS,
+                       version: str = board.CURRENT) -> list[dict]:
+    """Submitted entries of a version 2.x leaderboard: folders whose metadata.json names the version as
+    leaderboard_version (scores.csv), or that were rescored under it (scores-<version>.csv). The harness comes from
+    metadata.json."""
     import score_submission
     out = []
     for folder in sorted(p for p in submissions.glob("*") if (p / "metadata.json").is_file()):
         meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-        scores = folder / "scores.csv" if meta.get("leaderboard_version") == "v2" else folder / "scores-v2.csv"
+        scores = folder / "scores.csv" if meta.get("leaderboard_version") == version else folder / f"scores-{version}.csv"
         if not scores.is_file():
             continue
         with scores.open(newline="", encoding="utf-8") as f:
@@ -134,13 +136,15 @@ def submission_entries(th: dict, tasks: list[str], annotations: dict, submission
 
 
 def baseline_rows(rows: list[dict], tasks: list[str]) -> list[dict]:
-    """The baseline rows of the 100-task table: model and harness pairs with version 2 runs on every task (version
-    1 runs come from the version 1 setup and do not stand in for missing version 2 runs)."""
+    """The baseline rows of the 100-task table: model and harness pairs with board.RUNS_PER_TASK version 2 runs of every
+    task, as a submission must have (version 1 runs come from the version 1 setup and do not stand in for missing
+    version 2 runs)."""
     cover = defaultdict(set)
     for r in rows:
         if r["source"] == "v2":
-            cover[(r["model"], r["harness"])].add(r["task"])
-    full = {k for k, t in cover.items() if t >= set(tasks)}
+            cover[(r["model"], r["harness"], r["task"])].add(r["run"])
+    full = {(m, h) for (m, h, _) in cover
+            if all(len(cover.get((m, h, t), ())) == board.RUNS_PER_TASK for t in tasks)}
     return [r for r in rows if r["source"] == "v2" and (r["model"], r["harness"]) in full]
 
 
@@ -153,18 +157,17 @@ def meta_for(nm: dict):
     return meta
 
 
-def collect_entries(submissions: Path = SUBMISSIONS) -> list[dict]:
-    """The version 2 board from the repository's files alone (the scores, cutoffs and tasks, and the submissions),
-    as CI's rank preview sees it: the baseline model and harness pairs and the version 2 submissions, ranked."""
-    from v2 import board
-    rows = evaluate_v2.read(HERE.parent / "results" / "v2_scores.csv")
-    th, tasks = board.config()["thresholds"], board.tasks()
+def collect_entries(submissions: Path = SUBMISSIONS, version: str = board.CURRENT) -> list[dict]:
+    """A version 2.x board from the repository's files alone (the scores, cutoffs and tasks, and the submissions),
+    as CI's rank preview sees it: the baseline model and harness pairs and the version's submissions, ranked."""
+    rows = evaluate_v2.read(board.files(version)["scores"])
+    th, tasks = board.config(version)["thresholds"], board.tasks(version)
     annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
     base = entries_for(baseline_rows(rows, tasks), th, tasks, lambda r: f"{r['model']}@{r['harness']}",
                        meta_for(names()), annotations)
     for e in base:
         e["harness"] = e["id"].split("@")[1]
-    return rank_entries(base + submission_entries(th, tasks, annotations, submissions))
+    return rank_entries(base + submission_entries(th, tasks, annotations, submissions, version))
 
 
 def task_shares(rows: list[dict], th: dict) -> dict[str, dict[str, float]]:
@@ -228,7 +231,12 @@ def harness_block(rows: list[dict], runs: dict, th: dict, tasks: list[str], meta
         for rid, h in {r["run"]: r["harness"] for r in mrows}.items():
             steps[h].append(runs[rid]["steps"])
     metrics = ("clean_pass", "pass_rate", "quality", "lucky", "unlucky_fail")
+    # every run of the table's entries in each harness, and their models (the comparison uses only models in both)
+    on_table = defaultdict(set)
+    for r in baseline_rows(rows, tasks):
+        on_table[r["harness"]].add((r["model"], r["run"]))
     table = sorted(({"id": h, "name": HARNESS_NAMES[h], "short": HARNESS_SHORT[h], "runs": len(steps[h]),
+                     "table_runs": len(on_table[h]), "table_models": len({m for m, _ in on_table[h]}),
                      "steps": round(median(steps[h])), **{k: round(mean(ents[(m, h)][k] for m in models), 1) for k in metrics}}
                     for h in names), key=lambda x: -x["clean_pass"])
     rng = random.Random(0)
@@ -308,28 +316,24 @@ HARNESS_JS = """  var HB = data.harnesses;
     var num = function (x) { return '<td class="num">' + x + "</td>"; };
     var signed = function (x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + f1(Math.abs(x)); };
     var span = function (ci) { return signed(ci[0]) + " to " + signed(ci[1]); };
-    document.getElementById("harness-note").textContent = "The harnesses are compared on equal terms: the " + HB.n_models +
-      " models that ran in both, each on the same tasks in both. Runs from both " +
-      "harnesses are scored against the same reference runs, and every model counts equally. Harnesses are ranked by clean pass rate.";
-    document.querySelector("#harness-rank thead tr").innerHTML = ["#", "Harness", "Clean pass %", "Pass %", "Quality", "Lucky %",
-      "Unlucky fail %", "Runs", "Median tool calls"].map(function (h, i) {
+    var count = function (x) { return x.toLocaleString("en-US"); };
+    document.getElementById("harness-note").textContent = "The " + HB.n_models + " models that ran in both harnesses, on " +
+      "the same tasks (" + count(lead.runs) + " runs per harness).";
+    document.querySelector("#harness-rank thead tr").innerHTML = ["#", "Harness", "Clean pass %", "Gap · 95% CI", "Pass %",
+      "Quality", "Lucky %", "Unlucky fail %", "Median tool calls"].map(function (h, i) {
         return "<th scope=\\"col\\"" + (i > 1 ? ' class="num"' : "") + ">" + h + "</th>"; }).join("");
-    document.querySelector("#harness-rank tbody").innerHTML = H.map(function (h) {
-      return "<tr>" + num(h.rank) + "<td><strong>" + esc(h.name) + "</strong></td>" + num(f1(h.clean_pass)) + num(f1(h.pass_rate)) +
-        num(f1(h.quality)) + num(f1(h.lucky)) + num(f1(h.unlucky_fail)) +
-        num(h.runs) + num(h.steps) + "</tr>";
+    document.querySelector("#harness-rank tbody").innerHTML = H.map(function (h, i) {
+      var gap = i ? signed(-h.clean_gap) + " <small>(" + span([-h.clean_ci[1], -h.clean_ci[0]]) + ")</small>" : "—";
+      return "<tr>" + num(h.rank) + "<td><strong>" + esc(h.name) + "</strong></td>" + num(f1(h.clean_pass)) + num(gap) +
+        num(f1(h.pass_rate)) + num(f1(h.quality)) + num(f1(h.lucky)) + num(f1(h.unlucky_fail)) + num(h.steps) + "</tr>";
     }).join("");
-    document.getElementById("harness-gap").innerHTML = H.slice(1).map(function (h) {
-      return "<strong>" + esc(lead.name) + "</strong> is ahead of <strong>" + esc(h.name) + "</strong> by " + f1(h.clean_gap) +
-        " points of clean pass rate (95% interval " + span(h.clean_ci) + ") and " + f1(h.pass_gap) + " points of pass rate (" +
-        span(h.pass_ci) + ").";
-    }).join(" ") + " Intervals come from resampling tasks " + HB.boot + " times.";
-    document.getElementById("harness-models-note").textContent = "Clean pass rate and quality of each model in each harness, on " +
-      "the tasks it ran in both. The gap is " + lead.short + " minus " + runner.short + " in clean pass rate, with its 95% interval " +
-      "over tasks.";
+    document.getElementById("harness-gap").textContent = "All runs on the table: " + H.map(function (h) {
+      return h.name + " " + count(h.table_runs) + " (" + h.table_models + " models)"; }).join(" · ") + ".";
+    document.getElementById("harness-models-note").textContent = "Gap = " + lead.short + " − " + runner.short +
+      ", clean pass %, with its 95% CI.";
     document.querySelector("#harness-models thead tr").innerHTML = "<th scope=\\"col\\">Model</th>" +
       H.map(function (h) { return '<th scope="col" class="num">Clean pass % · ' + esc(h.short) + "</th>"; }).join("") +
-      '<th scope="col" class="num">Gap</th><th scope="col" class="num">95% interval</th>' +
+      '<th scope="col" class="num">Gap</th><th scope="col" class="num">95% CI</th>' +
       H.map(function (h) { return '<th scope="col" class="num">Quality · ' + esc(h.short) + "</th>"; }).join("");
     document.querySelector("#harness-models tbody").innerHTML = HB.models.map(function (m) {
       var cls = m.ahead === lead.id ? "gap-up" : m.ahead ? "gap-down" : "";
@@ -387,7 +391,7 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
         "the Lucky band meets the rule": band(lw, L)["meets"],
         "the Ideal band meets the rule on both review sets": band(i1, I)["meets"] and band(i2, I)["meets"],
         "Lucky is the widest band that meets the rule": L == lw["cutoff"],
-        "Ideal is the narrowest cutoff that meets the rule on both sets": I == max(i1["cutoff"], i2["cutoff"]),
+        "Ideal is the widest band that meets the rule on both sets": I == cutoffs.ideal_on_both(i1, i2),
         "Lucky patches are wrong more often than Solid ones": t["Lucky"]["wrong_vs_solid"][1] > 0,
         "Ideal runs are judged sound more often than Solid ones": t["Ideal"]["sound_vs_solid"][1] > 0,
         "Ideal runs are rated higher than Solid ones": t["Ideal"]["rating_vs_solid"][1] > 0,
@@ -453,7 +457,7 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       <th scope="col">Quality score</th><th scope="col">What it means</th></tr></thead><tbody>{rule_rows}</tbody></table>
     </div>
     <p>The Lucky cutoff decides the ranking, since the table counts every pass that is not Lucky. The Ideal cutoff
-    describes a model, in its tier mix and its Unlucky fails. Of the passes of the models on the table,
+    describes a model, in its tier mix and its Unlucky fails. Of the passing runs on the table,
     {pct(shares[2])} score {I} or more, {pct(shares[1])} score {L} to {I}, and {pct(shares[0])} score below {L}.</p>
     <p>Each tier is as wide as the evidence allows: being in it is at least twice as likely for runs that have the
     tier's property as for runs that do not. For Lucky, that is a patch that fails independent tests of the issue; for
@@ -474,8 +478,8 @@ def tiers_section(ev: dict, cut: dict, review: dict | None = None) -> tuple[str,
       <th scope="col" class="num">Runs</th><th scope="col" class="num">Widest band</th>
       <th scope="col" class="num">In the band vs the rest</th><th scope="col" class="num">Likelihood ratio</th>
       <th scope="col" class="num">Fitted without each model</th></tr></thead><tbody>{fit_rows}</tbody></table></div>
-      <p>Lucky is below {L}, the widest band of the test evidence. Ideal is from {I}, the higher of the two review sets'
-      cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff stays within the range shown.</p>{held_v2}
+      <p>Lucky is below {L}, the widest band of the test evidence. Ideal is from {I}, the widest band that meets the rule
+      on both review sets. Fitted without any one model, each cutoff stays within the range shown.</p>{held_v2}
       <h3>What the tiers mean in practice</h3>
       <p>On the older models' runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
       and tested runs behind each row.</p>
@@ -530,27 +534,27 @@ def customize(page: str, tiers_html: str) -> str:
     return page
 
 
-def v2_nav(main_page: str, current: bool = True) -> list[dict]:
-    """Version 2's entry in the versions side panel."""
-    return [{"id": "v2", "label": "Version 2", "current": current, "url": main_page}]
+def v2_nav(main_page: str, current: bool = True, version: str = board.CURRENT) -> list[dict]:
+    """A version 2.x leaderboard's entry in the versions side panel."""
+    return [{"id": version, "label": board.config(version)["label"], "current": current, "url": main_page}]
 
 
 def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html", preview: bool = False,
-                scores: Path = HERE.parent / "results" / "v2_scores.csv",
-                cutoffs: Path = HERE.parent / "results" / "v2_cutoffs.json",
-                evidence: Path = HERE.parent / "results" / "v2_tier_evidence.json",
-                review: Path = HERE.parent / "results" / "v2_blind_review.json") -> list[str]:
-    """Version 2's pages, from the repository's files alone: the board (main_page) and the scoring page, written to
-    out. With preview, the pages are titled and marked as a private preview."""
+                version: str = board.CURRENT, scoring_page: bool = True, current: bool = True,
+                current_url: str | None = None, changes_since: list | None = None) -> list[str]:
+    """A version 2.x leaderboard's pages, from the repository's files alone (board.files(version)): the board
+    (main_page) and, with scoring_page, the scoring page, written to out. With preview, the pages are titled and
+    marked as a private preview."""
     out.mkdir(parents=True, exist_ok=True)
-    runs = {r["id"]: r for r in pool.load_table()}
-    rows = evaluate_v2.read(scores)
-    cut = json.loads(cutoffs.read_text(encoding="utf-8"))
+    f = board.files(version)
+    label = board.config(version)["label"]
+    runs = {r["id"]: r for r in pool.load_table(f["runs"])}
+    rows = evaluate_v2.read(f["scores"])
+    cut = json.loads(f["cutoffs"].read_text(encoding="utf-8"))
     th = cut["cutoffs"]
     nm = names()
     annotations = {r["trajectory_id"]: r for r in protocol.load_annotations()}
-    from v2 import board
-    all_tasks = board.tasks()
+    all_tasks = board.tasks(version)
     meta = meta_for(nm)
 
     # the table has the model and harness pairs with v2 runs on every task: v1 runs come from the version 1 setup and
@@ -577,7 +581,7 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
 
     pages = {
         main_page: {
-            "id": "v2", "label": "Version 2", "tasks": all_tasks,
+            "id": version, "label": label, "tasks": all_tasks,
             "rows": main_rows, "key": lambda r: f"{r['model']}@{r['harness']}",
             "lede": "Coding agents in two harnesses, OpenHands and GitHub Copilot CLI, on 100 tasks from <strong>SWE-bench "
                     "Verified</strong>, ranked by how often they solve them through a sound process.",
@@ -587,9 +591,9 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
         page_rows = [r for r in p["rows"] if r["task"] in set(p["tasks"])]
         p["entries"] = mark(entries_for(page_rows, th, p["tasks"], p["key"], meta, annotations), page_rows, p["key"])
         if p["tasks"] == all_tasks:     # the 100-task table also lists the version 2 submissions
-            p["entries"] = rank_entries(p["entries"] + submission_entries(th, all_tasks, annotations))
-    ev = json.loads(evidence.read_text(encoding="utf-8"))
-    rev = json.loads(review.read_text(encoding="utf-8")) if review.exists() else None
+            p["entries"] = rank_entries(p["entries"] + submission_entries(th, all_tasks, annotations, version=version))
+    ev = json.loads(f["evidence"].read_text(encoding="utf-8"))
+    rev = json.loads(f["review"].read_text(encoding="utf-8")) if f["review"].exists() else None
     board_tiers, cutoff_evidence = tiers_section(ev, cut, rev)
     template = customize(build.TEMPLATE.read_text(encoding="utf-8"), board_tiers)
     block = re.compile(r'(<script id="leaderboard-data" type="application/json">)(.*?)(</script>)', re.S)
@@ -597,24 +601,24 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
     for fname, p in pages.items():
         payload = {
             "benchmark": f"AgentLens-Bench v2 ({len(p['tasks'])} SWE-bench Verified tasks)", "nav": nav,
-            "protocol": {"version": "v2", "k": references.K, "seeds": list(references.SEEDS),
-                         "references_url": f"{build.REPO_URL}/blob/main/leaderboard/references/v2.json"},
+            "protocol": {"version": version, "k": references.K, "seeds": list(references.SEEDS),
+                         "references_url": f"{build.REPO_URL}/blob/main/leaderboard/references/{version}.json"},
             "repo_url": build.REPO_URL, "hist_bin": build.HIST_BIN,
             "harnesses": harness_block(rows, runs, th, p["tasks"], meta, annotations),
             "filters": {"harness": [[h, HARNESS_NAMES.get(h) or next(e["agent"] for e in p["entries"] if e["harness"] == h)]
                                     for h in list(HARNESS_NAMES) + sorted({e["harness"] for e in p["entries"]} - set(HARNESS_NAMES))
                                     if any(e["harness"] == h for e in p["entries"])]},
-            "view": {"id": p["id"], "label": p["label"], "current": True, "current_url": main_page},
+            "view": {"id": p["id"], "label": p["label"], "current": current, "current_url": current_url or main_page},
             "thresholds": th, "method": METHOD,
             "different_route": {"steady_pct": round(100 * build.ROUTE_STEADY_MIN), "location_min": build.ROUTE_LOCATION_MIN},
             "score_label": "Quality", "quality_note": QUALITY_NOTE,
             "default_sort": "clean_pass", "lede": p["lede"], "unlucky_fail": True, "entries": p["entries"],
-            "changes_since": [],
+            "changes_since": changes_since or [],
         }
         text = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         page = block.sub(lambda m: m.group(1) + text + m.group(3), template, count=1)
         title = (f"AgentLens v2 preview · {p['label']}" if preview
-                 else "AgentLens Leaderboard" if fname == main_page else f"AgentLens Leaderboard · {p['label']}")
+                 else "AgentLens Leaderboard" if current else f"AgentLens Leaderboard · {p['label']}")
         page = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", page, count=1, flags=re.S)
         # the page as served, before its script runs: this version's label, subtitle and description
         page = swap(page, '<span class="pill" id="version-pill">Version 1.1</span>',
@@ -629,12 +633,14 @@ def build_pages(out: Path, nav: list[dict], main_page: str = "leaderboard.html",
                                 'system-ui;text-align:center">Private preview of AgentLens-Bench v2. Not published.'
                                 '</div>', 1)
         (out / fname).write_text(page, encoding="utf-8")
-        written.append(f"{fname} (v2, {len(p['entries'])} entries)")
-    pool_models = sorted({nm.get(r["model"], {}).get("name", r["model"]) for r in runs.values()})
-    (out / "scoring.html").write_text(
-        explainer.build(build.SCORING_TEMPLATE.read_text(encoding="utf-8"), th, pool_models, cutoff_evidence,
-                        round(100 * build.ROUTE_STEADY_MIN), nm["claude-opus-5.5"]["name"], main_page), encoding="utf-8")
-    written.append("scoring.html (v2)")
+        written.append(f"{fname} ({version}, {len(p['entries'])} entries)")
+    if scoring_page:
+        pool_models = sorted({nm.get(r["model"], {}).get("name", r["model"]) for r in runs.values()})
+        (out / "scoring.html").write_text(
+            explainer.build(build.SCORING_TEMPLATE.read_text(encoding="utf-8"), th, pool_models, cutoff_evidence,
+                            round(100 * build.ROUTE_STEADY_MIN), nm["claude-opus-5.5"]["name"], main_page, label),
+            encoding="utf-8")
+        written.append(f"scoring.html ({version})")
     return written
 
 
@@ -644,7 +650,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True, help="output folder for the preview")
     args = ap.parse_args()
     out = args.out.resolve()
-    versions = [v for v in build.load_versions()["versions"] if v["id"] != "v2"]
+    versions = [v for v in build.load_versions()["versions"] if v["id"] != board.CURRENT]
     nav = v2_nav("leaderboard-v2.html") + [{"id": v["id"], "label": v["label"], "current": False,
                                             "url": build.page_name(v["id"], False)} for v in versions]
     for line in build_pages(out, nav, "leaderboard-v2.html", preview=True):

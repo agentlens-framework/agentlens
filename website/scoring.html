@@ -265,7 +265,7 @@ table.pool td small { color: var(--faint); display: block; }
   <a class="back" href="leaderboard.html">← Back to the leaderboard</a>
 
   <header class="hero">
-    <div class="eyebrow">AgentLens · <span id="version-label">Version 2</span></div>
+    <div class="eyebrow">AgentLens · <span id="version-label">Version 2.1</span></div>
     <h1>How scores are computed</h1>
     <p class="lede">The leaderboard looks at <em>how</em> an agent solves a task, not only whether its fix passes the tests. This page follows one example run through every step, from its trajectory to the number in the table.</p>
   </header>
@@ -482,8 +482,8 @@ table.pool td small { color: var(--faint); display: block; }
       </div>
       <div class="cols">
         <div class="col"><h3 style="color: var(--ideal)">Ideal pass</h3><p>A sound process: runs that score like this are judged sound, with at most minor waste, far more often than other runs.</p></div>
-        <div class="col"><h3 style="color: #3d8fb8">Different route</h3><p>Scores below 65, but changed all the code a known-good run changed, on a task the agent passes in at least 80% of its runs. It counts as a clean pass.</p></div>
-        <div class="col"><h3 style="color: var(--lucky)">Lucky pass</h3><p>Every other pass below 65: the process does not support the pass, and such patches are far more often wrong.</p></div>
+        <div class="col"><h3 style="color: #3d8fb8">Different route</h3><p>Scores below 68, but changed all the code a known-good run changed, on a task the agent passes in at least 80% of its runs. It counts as a clean pass.</p></div>
+        <div class="col"><h3 style="color: var(--lucky)">Lucky pass</h3><p>Every other pass below 68: the process does not support the pass, and such patches are far more often wrong.</p></div>
         <div class="col"><h3 style="color: var(--unlucky)">Unlucky fail</h3><p>Went about the fix soundly, but the final change was wrong.</p></div>
       </div>
       </div>
@@ -501,24 +501,24 @@ table.pool td small { color: var(--faint); display: block; }
       <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th>
       <th scope="col" class="nr">Runs</th><th scope="col" class="nr">Widest band</th>
       <th scope="col" class="nr">In the band vs the rest</th><th scope="col" class="nr">Likelihood ratio</th>
-      <th scope="col" class="nr">Fitted without each model</th></tr></thead><tbody><tr><td>Lucky</td><td>the patch fails a test of the issue (older models' runs)</td><td class="nr">848</td><td class="nr">below 65</td><td class="nr">31% vs 14%</td><td class="nr">2.44 <small>(1.06–5.44)</small></td><td class="nr">56–68</td></tr><tr><td>Ideal</td><td>both judges rate the process sound (older models' runs)</td><td class="nr">141</td><td class="nr">from 73</td><td class="nr">75% vs 42%</td><td class="nr">2.08 <small>(1.11–5.80)</small></td><td class="nr">73–76</td></tr><tr><td>Ideal</td><td>both judges rate the process sound (newer models' runs)</td><td class="nr">301</td><td class="nr">from 76</td><td class="nr">92% vs 76%</td><td class="nr">2.64 <small>(1.34–9.65)</small></td><td class="nr">76–78</td></tr></tbody></table></div>
-      <p>Lucky is below 65, the widest band of the test evidence. Ideal is from 76, the higher of the two review sets'
-      cutoffs, so it meets the rule on both. Fitted without any one model, each cutoff stays within the range shown.</p>
+      <th scope="col" class="nr">Fitted without each model</th></tr></thead><tbody><tr><td>Lucky</td><td>the patch fails a test of the issue (older models' runs)</td><td class="nr">764</td><td class="nr">below 68</td><td class="nr">28% vs 13%</td><td class="nr">2.06 <small>(1.16–3.88)</small></td><td class="nr">66–70</td></tr><tr><td>Ideal</td><td>both judges rate the process sound (older models' runs)</td><td class="nr">117</td><td class="nr">from 71</td><td class="nr">74% vs 42%</td><td class="nr">2.04 <small>(1.01–5.56)</small></td><td class="nr">71–77</td></tr><tr><td>Ideal</td><td>both judges rate the process sound (newer models' runs)</td><td class="nr">301</td><td class="nr">from 76</td><td class="nr">94% vs 76%</td><td class="nr">3.92 <small>(1.87–14.80)</small></td><td class="nr">76–76</td></tr></tbody></table></div>
+      <p>Lucky is below 68, the widest band of the test evidence. Ideal is from 77, the widest band that meets the rule
+      on both review sets. Fitted without any one model, each cutoff stays within the range shown.</p>
       <p>The second review also checks the Lucky cutoff on the newer models and both harnesses, with a pass counted
-    as not earned when at least one judge rated its process notably wasteful: passes below 65 were rated not earned
-    43% of the time, against 19% for the rest (likelihood ratio
-    3.1, interval 1.4–7.8).</p>
+    as not earned when at least one judge rated its process notably wasteful: passes below 68 were rated not earned
+    37% of the time, against 17% for the rest (likelihood ratio
+    2.5, interval 1.2–6.7).</p>
       <h3>What the tiers mean in practice</h3>
       <p>On the older models' runs, with each run in its tier. Ranges are 95% intervals; the last column gives the judged
       and tested runs behind each row.</p>
       <div class="twrap"><table class="pool"><thead><tr><th scope="col">Tier</th><th scope="col" class="nr">Share of passes</th>
       <th scope="col" class="nr">Judged sound</th><th scope="col" class="nr">Judge rating (1–5)</th>
-      <th scope="col" class="nr">Wrong patches</th><th scope="col" class="nr">Runs</th></tr></thead><tbody><tr><td>Ideal</td><td class="nr">27%</td><td class="nr">100%</td><td class="nr">4.58 <small>(4.3–4.8)</small></td><td class="nr">10% <small>(4%–18%)</small></td><td class="nr">37 · 236</td></tr><tr><td>Solid</td><td class="nr">61%</td><td class="nr">40%</td><td class="nr">3.67 <small>(3.3–4.0)</small></td><td class="nr">15% <small>(7%–26%)</small></td><td class="nr">62 · 516</td></tr><tr><td>Different route</td><td class="nr">9%</td><td class="nr">70%</td><td class="nr">4.17 <small>(3.0–4.7)</small></td><td class="nr">18% <small>(6%–35%)</small></td><td class="nr">25 · 74</td></tr><tr><td>Lucky</td><td class="nr">3%</td><td class="nr">47%</td><td class="nr">3.59 <small>(2.8–3.8)</small></td><td class="nr">77% <small>(33%–94%)</small></td><td class="nr">17 · 22</td></tr></tbody></table></div>
+      <th scope="col" class="nr">Wrong patches</th><th scope="col" class="nr">Runs</th></tr></thead><tbody><tr><td>Ideal</td><td class="nr">17%</td><td class="nr">95%</td><td class="nr">4.72 <small>(4.5–4.9)</small></td><td class="nr">9% <small>(2%–18%)</small></td><td class="nr">20 · 134</td></tr><tr><td>Solid</td><td class="nr">63%</td><td class="nr">62%</td><td class="nr">4.09 <small>(3.7–4.4)</small></td><td class="nr">14% <small>(6%–27%)</small></td><td class="nr">57 · 494</td></tr><tr><td>Different route</td><td class="nr">14%</td><td class="nr">35%</td><td class="nr">3.43 <small>(2.5–4.6)</small></td><td class="nr">18% <small>(6%–37%)</small></td><td class="nr">28 · 100</td></tr><tr><td>Lucky</td><td class="nr">6%</td><td class="nr">65%</td><td class="nr">4.10 <small>(3.4–4.8)</small></td><td class="nr">56% <small>(24%–81%)</small></td><td class="nr">12 · 36</td></tr></tbody></table></div>
       <p><strong>The quality score measures the process, not correctness.</strong> It separates the runs the judges
-      rated bad from the rest well (AUROC 0.79). Ideal runs are judged sound far more
-      often than Solid ones (60 points more, interval 41 to 78). Lucky
-      passes' patches are wrong far more often (62 points more, interval
-      23 to 81), which is why they do not count as clean passes. Different route passes are
+      rated bad from the rest well (AUROC 0.76). Ideal runs are judged sound far more
+      often than Solid ones (33 points more, interval 12 to 56). Lucky
+      passes' patches are wrong far more often (41 points more, interval
+      15 to 63), which is why they do not count as clean passes. Different route passes are
       no worse than Solid ones on either count, so they count as clean passes.</p>
     </div>
   </section>
@@ -549,7 +549,7 @@ table.pool td small { color: var(--faint); display: block; }
   </footer>
 </div>
 
-<script id="scoring-data" type="application/json">{"label": "Version 2", "thresholds": {"lucky_max": 65, "ideal_min": 76, "partial_fail_min": 65}, "models": ["Claude Opus 4.5", "Claude Opus 4.6", "Claude Opus 5.5", "Claude Sonnet 4.5", "Claude Sonnet 5.5", "GPT-4.1", "GPT-4o", "GPT-5.2-Codex", "GPT-5.3-Codex", "GPT-6.2 Sol", "GPT-6.3 Astra", "Gemini 2.5 Pro"]}</script>
+<script id="scoring-data" type="application/json">{"label": "Version 2.1", "thresholds": {"lucky_max": 68, "ideal_min": 77, "partial_fail_min": 68}, "models": ["Claude Opus 4.5", "Claude Opus 4.6", "Claude Opus 5.5", "Claude Sonnet 4.5", "Claude Sonnet 5.5", "GPT-4.1", "GPT-4o", "GPT-5.2-Codex", "GPT-5.3-Codex", "GPT-6.2 Sol", "GPT-6.3 Astra", "Gemini 2.5 Pro"]}</script>
 <script>
 (function () {
   "use strict";

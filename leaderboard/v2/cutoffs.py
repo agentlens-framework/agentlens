@@ -11,8 +11,8 @@ Each tier makes a claim, and each claim has evidence that does not depend on the
 Rule (widest band). Each tier is as wide as the evidence allows: its cutoff gives the widest band whose membership is
 at least twice as likely among runs with the claimed property as among runs without it (likelihood ratio of the band,
 sensitivity / (1 - specificity), of at least 2, the usual lower bound for evidence that shifts a judgement; Jaeschke,
-Guyatt and Sackett, JAMA 1994), with its 95% interval over task resamples above 1. The Ideal cutoff must meet the rule
-on both review sets, so it is the higher of the two. Partial-fail starts at the Lucky cutoff (one scale for passes
+Guyatt and Sackett, JAMA 1994), with its 95% interval over task resamples above 1. The Ideal cutoff gives the widest
+band that meets the rule on both review sets (the lowest cutoff at which both sets meet it). Partial-fail starts at the Lucky cutoff (one scale for passes
 and fails).
 
 Also reported: the score where a single run's (local) likelihood ratio reaches 2 from a logistic fit, the
@@ -35,11 +35,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from v2 import tier_evidence  # noqa: E402
+from v2 import board, tier_evidence  # noqa: E402
 
 LR_MIN = 2.0
 BOOT = 2000
 MIN_SIDE = 0.10
+
+
+def ideal_on_both(a: dict, b: dict) -> int:
+    """The Ideal cutoff: the widest band that meets the rule on both review sets, i.e. the lowest cutoff at which
+    both meet it (each set's own widest band alone does not guarantee that a narrower one still meets it)."""
+    both = sorted(int(c) for c in set(a["bands"]) & set(b["bands"]) if a["bands"][c]["meets"] and b["bands"][c]["meets"])
+    if not both:
+        raise SystemExit("no Ideal cutoff meets the rule on both review sets")
+    return both[0]
 
 
 # ---------- models ----------
@@ -262,10 +271,10 @@ def analyse(name: str, xs: list[dict], lab, low: bool, rng: random.Random) -> di
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
+    ap.add_argument("--scores", type=Path, default=board.files()["scores"])
     ap.add_argument("--validation", type=Path, default=HERE.parent / "v2_research" / "validation")
-    ap.add_argument("--review", type=Path, default=HERE.parent / "results" / "v2_blind_review_runs.csv")
-    ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json")
+    ap.add_argument("--review", type=Path, default=board.files()["review_runs"])
+    ap.add_argument("--out", type=Path, default=board.files()["cutoffs"])
     args = ap.parse_args()
     d = tier_evidence.load(args.scores, args.validation)
     judged, tested = d["judged"], d["tested"]
@@ -302,7 +311,7 @@ def main() -> None:
                      "ideal_sound_v2": widest_study(v2r, sound, False, rng)}
     w = out["widest"]
     lucky = w["lucky_wrong_patch"]["cutoff"]
-    ideal = max(w["ideal_sound_v1"]["cutoff"], w["ideal_sound_v2"]["cutoff"])
+    ideal = ideal_on_both(w["ideal_sound_v1"], w["ideal_sound_v2"])
     out["cutoffs"] = {"lucky_max": lucky, "ideal_min": ideal, "partial_fail_min": lucky}
     band = lambda q: 0 if q < lucky else 2 if q >= ideal else 1  # noqa: E731
     wrong_by = [(sum(x["wrong"] for x in tested if band(x["q"]) == b), sum(band(x["q"]) == b for x in tested)) for b in (0, 1, 2)]

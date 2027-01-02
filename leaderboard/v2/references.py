@@ -19,8 +19,8 @@ donors from every model and both harnesses, balanced so that no group of runs se
   fallback              with fewer than MIN_DONORS passing runs of other models, the reference also uses the scored
                         model's own runs, and the run is flagged
 
-An era or harness without passing runs on a task is skipped, so a task with only newer-model runs (the 53 tasks
-added in v2) gets references from the newer models on both harnesses.
+An era or harness without passing runs on a task is skipped, so a task that only newer models pass gets references
+from the newer models on both harnesses.
 
 Standard library only.
 """
@@ -108,12 +108,14 @@ def select(passing: list[dict], scored_model: str | None, seed: int, task: str, 
     return picked, fallback
 
 
-def table(runs: list[dict], seeds=SEEDS, k: int = K, one_per_model: bool = True) -> dict:
-    """Donor ids for every draw, task and scored model: {seed: {task: {model: {"donors": [...], "fallback": bool}}}}."""
+def table(runs: list[dict], seeds=SEEDS, k: int = K, one_per_model: bool = True, donors: list[dict] | None = None) -> dict:
+    """Donor ids for every draw, task and scored model: {seed: {task: {model: {"donors": [...], "fallback": bool}}}}.
+    Every model with runs on a task gets an entry; the donors are the passing runs among donors (default: runs)."""
     passing = defaultdict(list)
     models_on = defaultdict(set)
     for r in runs:
         models_on[r["task"]].add(r["model"])
+    for r in (runs if donors is None else donors):
         if r["passed"]:
             passing[r["task"]].append(r)
     out = {}

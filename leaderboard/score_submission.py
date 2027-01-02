@@ -9,8 +9,8 @@ a submission is scored exactly like a baseline model. Its score rows are
 labelled "<seed>/<left-out model>". Version 1 used the pooled ``_submission``
 donors. Scoring is deterministic and makes no LLM calls.
 
---leaderboard v2 scores for AgentLens-Bench v2 (leaderboard/v2/board.py): its 100 tasks, its references
-(references/v2.json; the version 2 donors' traces come from the reference pack, see
+A version 2.x leaderboard (leaderboard/v2/board.py; --leaderboard v2.1 for example) scores for AgentLens-Bench v2:
+its 100 tasks, its references (references/<id>.json; the donors' traces come from the version's reference pack, see
 leaderboard/v2/reference_pack.py), the v2 scoring rule, and the board models' own reference sets.
 
 Input is a CSV with one row per run:
@@ -47,6 +47,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import protocol
+from v2 import board as v2board
 
 HERE = Path(__file__).resolve().parent
 VERSIONS = json.loads((HERE / "versions.json").read_text(encoding="utf-8"))
@@ -59,14 +60,13 @@ FALSE = {"0", "false", "no", "fail", "failed", "unresolved"}
 SCORE_FIELDS = ["trajectory_id", "task_id", "passed", "draw", "quality_score"]
 PART_FIELDS = ["reference_score", "location_score"]
 SCORING_RULE = "baseline-reference-sets"   # part of submit.py's score-cache key; change it when the rule changes
-BOARDS = tuple(dict.fromkeys((CURRENT, "v2")))   # the leaderboard versions a submission can be scored for
+BOARDS = tuple(dict.fromkeys((CURRENT, v2board.CURRENT)))   # the leaderboard versions a submission can be scored for
 
 
 def board(version: str = CURRENT) -> dict:
     """What scoring and the summary need of a leaderboard version: its scoring rule, cutoffs and table rules."""
-    if version == "v2":
-        from v2 import board as v2
-        return v2.config()
+    if v2board.is_board(version):
+        return v2board.config(version)
     info = next(v for v in VERSIONS["versions"] if v["id"] == version)
     return {"id": version, "label": info["label"], "reference_version": protocol.VERSION, "scoring": version,
             "thresholds": info["thresholds"], "task_weighted": bool(info.get("task_weighted")),
@@ -74,9 +74,8 @@ def board(version: str = CURRENT) -> dict:
 
 
 def board_tasks(version: str = CURRENT) -> list[str]:
-    if version == "v2":
-        from v2 import board as v2
-        return v2.tasks()
+    if v2board.is_board(version):
+        return v2board.tasks(version)
     return sorted({r["task_id"] for r in protocol.load_annotations()})
 
 
@@ -99,9 +98,8 @@ def read_runs(path: Path) -> list[dict]:
 
 
 def load_references(version: str = CURRENT) -> dict:
-    if version == "v2":
-        from v2 import board as v2
-        return v2.references()
+    if v2board.is_board(version):
+        return v2board.references(version)
     return json.loads(REFERENCES.read_text(encoding="utf-8"))
 
 
@@ -113,29 +111,27 @@ def reference_sets(draw_refs: dict, task: str, version: str) -> list[tuple[str |
     """[(label, donor ids)] a submitted run of the task is scored against in one draw."""
     if version == "v1":
         return [(None, draw_refs[task][protocol.SUBMISSION])]
-    if version == "v2":
-        from v2 import board as v2
-        return v2.reference_sets(draw_refs, task)
+    if v2board.is_board(version):
+        return v2board.reference_sets(draw_refs, task)
     return protocol.submission_references(draw_refs[task])
 
 
 def donor_paths(refs: dict, version: str, task: str, donors: list[str]) -> list[str]:
     """The trace files of a reference set's donors."""
-    if version == "v2":
-        from v2 import board as v2
-        return [str(v2.donor_path(refs, d)) for d in donors]
+    if v2board.is_board(version):
+        return [str(v2board.donor_path(refs, d, version=version)) for d in donors]
     return [str(BENCH / "trajectories" / task / f"{d}.json") for d in donors]
 
 
 def require_pack(version: str) -> None:
     """For v2: every donor trace must be present and unchanged (the reference pack)."""
-    if version != "v2":
+    if not v2board.is_board(version):
         return
     from v2 import reference_pack
-    problems = reference_pack.check()
+    problems = reference_pack.check(version=version)
     if problems:
-        raise SystemExit(f"The v2 reference pack is missing or changed ({len(problems)} file(s), e.g. {problems[0]}). "
-                         "Fetch it: python leaderboard/v2/reference_pack.py fetch")
+        raise SystemExit(f"The {version} reference pack is missing or changed ({len(problems)} file(s), e.g. "
+                         f"{problems[0]}). Fetch it: python leaderboard/v2/reference_pack.py fetch --leaderboard {version}")
 
 
 def _score_unit(unit: tuple) -> list[dict]:
@@ -251,7 +247,7 @@ def base_metadata(args: argparse.Namespace, refs: dict, version: str = CURRENT) 
         "leaderboard_version": version,
         "date": date.today().isoformat(),
     }
-    if version == "v2":
+    if v2board.is_board(version):
         meta["harness"] = harness_id(args.agent)
     return meta
 

@@ -130,7 +130,7 @@ class CheckResult:
 
 
 def all_tasks() -> list[str]:
-    return sc.board_tasks(BOARD) if BOARD == "v2" else bench.tasks()
+    return sc.board_tasks(BOARD) if sc.v2board.is_board(BOARD) else bench.tasks()
 
 
 _BENCH_HASHES: set[str] | None = None
@@ -138,12 +138,12 @@ _BENCH_HASHES: set[str] | None = None
 
 def bench_hashes() -> set[str]:
     """SHA-256 of every reference trajectory file (to reject copies of the references): the AgentLens-Bench runs
-    and, for v2, the version 2 reference runs."""
+    and, for a version 2.x leaderboard, its reference runs."""
     global _BENCH_HASHES
     if _BENCH_HASHES is None:
         _BENCH_HASHES = {sha256_file(p) for p in (protocol.ROOT / "agentlens-bench" / "trajectories").rglob("*.json")}
-    if BOARD == "v2":
-        return _BENCH_HASHES | {d["sha256"] for d in sc.load_references("v2")["donors"].values()}
+    if sc.v2board.is_board(BOARD):
+        return _BENCH_HASHES | {d["sha256"] for d in sc.load_references(BOARD)["donors"].values()}
     return _BENCH_HASHES
 
 

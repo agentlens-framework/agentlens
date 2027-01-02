@@ -1,12 +1,24 @@
 {
-  "current": "v2",
+  "current": "v2.1",
   "versions": [
+    {
+      "id": "v2.1",
+      "label": "Version 2.1",
+      "board": "v2",
+      "changes": [
+        "Claude Opus 4.5, Claude Opus 4.6, GPT-4.1 and GPT-5.3-Codex on OpenHands join the table, with 5 runs of every task in the same OpenHands setup as the other entries.",
+        "Reference runs come from the models in the table's setup, in both harnesses, with older and newer models taking turns on every task.",
+        "Tier cutoffs: Lucky below 68, Ideal from 77, Partial-fail from 68.",
+        "A run that uses up its step budget, or does not finish, is a failed run.",
+        "The harness comparison shows each harness's runs on the table."
+      ]
+    },
     {
       "id": "v2",
       "label": "Version 2",
       "board": "v2",
       "changes": [
-        "100 tasks from SWE-bench Verified: the 47 of version 1 and 53 more.",
+        "100 tasks from SWE-bench Verified.",
         "Two harnesses, OpenHands and GitHub Copilot CLI: each model and harness is its own entry, with a filter by harness and a comparison of the harnesses on equal terms.",
         "Reference runs come from every model and both harnesses, never the model being scored: one run per model before any gives a second, older and newer models taking turns, and the two harnesses taking turns where both have passing runs from at least two models.",
         "A blind retry is the same kind of action on the same target again, in a separate call.",

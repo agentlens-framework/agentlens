@@ -133,7 +133,7 @@ def check_metadata(sub: Path) -> dict:
     expected = sc.board(version)["reference_version"]
     if meta["reference_version"] != expected:
         raise Failed(f"reference_version is {meta['reference_version']!r}; leaderboard {version} scores {expected!r}")
-    if version == "v2" and not str(meta.get("harness", "")).strip():
+    if sc.v2board.is_board(version) and not str(meta.get("harness", "")).strip():
         raise Failed("metadata.json is missing \"harness\" (a v2 entry is a model in a harness; submit.py writes it)")
     return meta
 
@@ -305,9 +305,9 @@ def verify_one(sub: Path, archive: Path | None, max_mb: int, log=print, tasks: s
             return rep
 
     try:
-        if meta.get("leaderboard_version") == "v2":
+        if sc.v2board.is_board(meta.get("leaderboard_version", "")):
             from v2 import build_v2
-            entries = build_v2.collect_entries()
+            entries = build_v2.collect_entries(version=meta["leaderboard_version"])
         else:
             import build
             version = meta.get("leaderboard_version", "v1")

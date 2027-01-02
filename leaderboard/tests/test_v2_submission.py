@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 from pathlib import Path
 from unittest import mock
 
@@ -57,18 +58,56 @@ class ReferenceSets(unittest.TestCase):
         self.assertEqual(board.reference_sets(refs, "t"), [("all", ["p1", "p2", "p3"])])
 
     def test_published_references_are_complete(self):
-        refs = board.references()
-        self.assertEqual(len(refs["tasks"]), 100)
-        self.assertEqual(sorted(refs["draws"]), sorted(str(s) for s in refs["seeds"]))
-        for draw in refs["draws"].values():
-            self.assertEqual(sorted(draw), refs["tasks"])
-            for task, entry in draw.items():
-                self.assertTrue(set(entry["sets"]) <= set(refs["board_models"]))
-                for label, donors in board.reference_sets(draw, task):
-                    self.assertEqual(not donors, label == "none")
-                    self.assertTrue(all(refs["donors"][d]["task"] == task for d in donors))
-                    if label != "all":   # a set never includes its own model's runs
-                        self.assertFalse(any(f"/{label}/" in d for d in donors))
+        from v2 import pool
+        for version in board.IDS:
+            refs = board.references(version)
+            self.assertEqual(refs["version"], version)
+            self.assertEqual(len(refs["tasks"]), 100)
+            self.assertEqual(sorted(refs["draws"]), sorted(str(s) for s in refs["seeds"]))
+            for draw in refs["draws"].values():
+                self.assertEqual(sorted(draw), refs["tasks"])
+                for task, entry in draw.items():
+                    self.assertTrue(set(entry["sets"]) <= set(refs["board_models"]))
+                    for label, donors in board.reference_sets(draw, task):
+                        self.assertEqual(not donors, label == "none")
+                        self.assertTrue(all(refs["donors"][d]["task"] == task for d in donors))
+                        if label != "all":   # a set never includes its own model's runs, under either name
+                            models = {pool.SAME_MODEL.get(d.split("/")[1], d.split("/")[1]) for d in donors if "/" in d}
+                            self.assertNotIn(label, models)
+
+    def test_published_references_follow_the_rules(self):
+        """On the real runs: a set takes one run per model while unused models remain, older and newer models take
+        turns, every eligible model gives donors, and from version 2.1 on only the table's setup is drawn."""
+        from collections import Counter
+        from v2 import pool
+        for version in board.IDS:
+            refs = board.references(version)
+            runs = pool.load_table(board.files(version)["runs"])
+            byid = {r["id"]: r for r in runs}
+            sources = {byid[d]["source"] for d in refs["donors"]}
+            eligible = defaultdict(list)
+            for r in runs:
+                if r["passed"] and r["source"] in sources:
+                    eligible[r["task"]].append(r)
+            drawn = set()
+            for draw in refs["draws"].values():
+                for task, entry in draw.items():
+                    for model, s in entry["sets"].items():
+                        if s["fallback"]:
+                            continue
+                        donors = [byid[d] for d in s["donors"]]
+                        drawn |= {d["model"] for d in donors}
+                        others = [r for r in eligible[task] if r["model"] != model]
+                        if len({r["model"] for r in others}) >= len(donors):
+                            self.assertEqual(max(Counter(d["model"] for d in donors).values()), 1, (version, task, model))
+                        # unused models come first, so eras alternate exactly when each offers enough models
+                        per_era = {e: {r["model"] for r in others if r["era"] == e} for e in ("older", "newer")}
+                        if min(len(m) for m in per_era.values()) >= (refs["k"] + 1) // 2:
+                            eras = Counter(d["era"] for d in donors)
+                            self.assertLessEqual(abs(eras["older"] - eras["newer"]), 1, (version, task, model))
+            self.assertEqual(drawn, {r["model"] for rs in eligible.values() for r in rs})
+            if version != "v2":      # from version 2.1 on, references come from the table's setup only
+                self.assertEqual(sources, {"v2"})
 
 
 class Pack(unittest.TestCase):
@@ -136,27 +175,31 @@ class Scoring(unittest.TestCase):
         run = {"run_id": f"{self.task}#0", "task_id": self.task, "resolved": True,
                "trajectory": str(BENCH / "trajectories" / self.task / f"{self.candidate}.json")}
         with mock.patch.object(board, "references", return_value=self.refs):
-            rows = sc.score_runs([run], "trace", self.refs, version="v2", workers=1, log=lambda m: None)
+            rows = sc.score_runs([run], "trace", self.refs, version=board.CURRENT, workers=1, log=lambda m: None)
         self.assertEqual(sorted(r["draw"] for r in rows), ["1/m1", "1/m2", "42/m1", "42/m2"])
         self.assertTrue(all(0 <= float(r["quality_score"]) <= 100 and "location_score" in r for r in rows))
-        s = sc.summarize(rows, "v2")
+        s = sc.summarize(rows, board.CURRENT)
         # a task with no reference: unscored rows, and the pass counts as a clean pass
         empty = {**self.refs, "draws": {k: {self.task: {"sets": {}, board.SUBMISSION: []}} for k in self.refs["draws"]}}
         with mock.patch.object(board, "references", return_value=empty):
-            none = sc.score_runs([run], "trace", empty, version="v2", workers=1, log=lambda m: None)
+            none = sc.score_runs([run], "trace", empty, version=board.CURRENT, workers=1, log=lambda m: None)
         self.assertEqual(sorted(r["draw"] for r in none), ["1/none", "42/none"])
         self.assertTrue(all(r["quality_score"] == "" for r in none))
-        self.assertEqual(sc.summarize(none, "v2")["clean_pass"], 100.0)
+        self.assertEqual(sc.summarize(none, board.CURRENT)["clean_pass"], 100.0)
         self.assertIn("different_route", s)
         self.assertEqual(s["pass_rate"], 100.0)
 
-    def test_the_v2_board(self):
-        b = sc.board("v2")
-        self.assertEqual((b["scoring"], b["different_route"], b["run_tiers"], b["task_weighted"]), ("v2", True, True, True))
-        self.assertEqual(b["thresholds"]["partial_fail_min"], b["thresholds"]["lucky_max"])
-        self.assertEqual(len(sc.board_tasks("v2")), 100)
+    def test_the_v2_boards(self):
+        for version in board.IDS:
+            b = sc.board(version)
+            self.assertEqual((b["id"], b["reference_version"]), (version, version))
+            self.assertEqual((b["scoring"], b["different_route"], b["run_tiers"], b["task_weighted"]),
+                             ("v2", True, True, True))
+            self.assertEqual(b["thresholds"]["partial_fail_min"], b["thresholds"]["lucky_max"])
+            self.assertEqual(len(sc.board_tasks(version)), 100)
         self.assertEqual(sc.board_tasks("v1.3"), submit.bench.tasks())
-        self.assertEqual(sc.CURRENT, "v2")
+        self.assertEqual(sc.CURRENT, board.CURRENT)
+        self.assertEqual(sc.BOARDS, (board.CURRENT,))
 
     def test_harness_ids(self):
         self.assertEqual([sc.harness_id(a) for a in ("OpenHands", "GitHub Copilot CLI", "copilot", "My Agent 2", "")],
@@ -168,13 +211,13 @@ class Commands(unittest.TestCase):
         submit.BOARD = sc.CURRENT
 
     def test_tasks_follow_the_leaderboard(self):
-        submit.BOARD = "v2"
+        submit.BOARD = board.CURRENT
         self.assertEqual(submit.all_tasks(), board.tasks())
         submit.BOARD = "v1.3"
         self.assertEqual(len(submit.all_tasks()), 47)
 
     def test_reference_files_count_as_copies_for_v2(self):
-        submit.BOARD = "v2"
+        submit.BOARD = board.CURRENT
         self.assertTrue({d["sha256"] for d in board.references()["donors"].values()} <= submit.bench_hashes())
 
 
@@ -196,7 +239,7 @@ class Metadata(unittest.TestCase):
         sub.mkdir()
         base = {"name": "My Agent", "model": "m", "agent": "OpenHands", "format": "openhands",
                 "trajectories_url": "https://example.com/a.tar.gz", "trajectories_sha256": "a" * 64,
-                "reference_version": "v2", "leaderboard_version": "v2", "harness": "openhands"}
+                "reference_version": board.CURRENT, "leaderboard_version": board.CURRENT, "harness": "openhands"}
         (sub / "metadata.json").write_text(json.dumps({**base, **meta}))
         (sub / "scores.csv").write_text("trajectory_id,task_id,passed,draw,quality_score\n")
         return sub
@@ -204,7 +247,7 @@ class Metadata(unittest.TestCase):
     def test_a_v2_submission_is_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             meta = vs.check_metadata(self.folder(Path(tmp)))
-        self.assertEqual(vs.use_board(meta), "v2")
+        self.assertEqual(vs.use_board(meta), board.CURRENT)
         submit.BOARD = sc.CURRENT
 
     def test_v2_needs_its_harness_and_reference_version(self):
@@ -223,9 +266,10 @@ class Board(unittest.TestCase):
             sub = Path(tmp) / "my-agent"
             sub.mkdir()
             (sub / "metadata.json").write_text(json.dumps({"name": "My Agent", "model": "m", "agent": "My Harness",
-                                                            "org": "", "leaderboard_version": "v2", "harness": "my-harness"}))
+                                                            "org": "", "leaderboard_version": board.CURRENT,
+                                                            "harness": "my-harness"}))
             # copy one baseline entry's rows as the submission's scores, under seed/model draws
-            rows = [r for r in csv.DictReader(open(HERE.parent / "results" / "v2_scores.csv"))
+            rows = [r for r in csv.DictReader(open(board.files()["scores"]))
                     if r["model"] == "gpt-6.3-astra" and r["harness"] == "copilot-cli"]
             with (sub / "scores.csv").open("w", newline="") as f:
                 w = csv.DictWriter(f, fieldnames=["trajectory_id", "task_id", "passed", "draw", "quality_score",
@@ -241,6 +285,17 @@ class Board(unittest.TestCase):
         self.assertEqual((mine["source"], mine["harness"]), ("submission", "my-harness"))
         for k in ("pass_rate", "clean_pass", "quality", "ideal", "lucky", "different_route"):
             self.assertEqual(mine[k], twin[k], k)
+
+
+class BaselineRows(unittest.TestCase):
+    def test_an_entry_needs_five_v2_runs_of_every_task(self):
+        def rows(model, counts, source="v2"):
+            return [{"run": f"{model}/{t}/{i}", "task": t, "model": model, "harness": "openhands", "source": source}
+                    for t, n in counts.items() for i in range(n) for _ in range(2)]     # two draws per run
+        tasks = ["a", "b"]
+        got = build_v2.baseline_rows(rows("full", {"a": 5, "b": 5}) + rows("short", {"a": 5, "b": 4})
+                                     + rows("v1", {"a": 5, "b": 5}, "v1") + rows("part", {"a": 5}), tasks)
+        self.assertEqual({r["model"] for r in got}, {"full"})
 
 
 if __name__ == "__main__":

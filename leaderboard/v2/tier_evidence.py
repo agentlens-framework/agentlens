@@ -35,7 +35,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import build  # noqa: E402
 
-from v2 import evaluate_v2  # noqa: E402
+from v2 import board, evaluate_v2  # noqa: E402
 
 V11 = HERE.parent / "results" / "v1.1_scores.csv"
 V11_TH = {"lucky_max": 58, "ideal_min": 78}            # the version 1.1 cutoffs the review sample was drawn by
@@ -162,11 +162,11 @@ def load(scores: Path, validation: Path, th: dict | None = None) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scores", type=Path, default=HERE.parent / "results" / "v2_scores.csv")
+    ap.add_argument("--scores", type=Path, default=board.files()["scores"])
     ap.add_argument("--validation", type=Path, default=HERE.parent / "v2_research" / "validation")
-    ap.add_argument("--cutoffs", type=Path, default=HERE.parent / "results" / "v2_cutoffs.json",
+    ap.add_argument("--cutoffs", type=Path, default=board.files()["cutoffs"],
                     help="the cutoffs from cutoffs.py")
-    ap.add_argument("--out", type=Path, default=HERE.parent / "results" / "v2_tier_evidence.json")
+    ap.add_argument("--out", type=Path, default=board.files()["evidence"])
     args = ap.parse_args()
     th = json.loads(args.cutoffs.read_text(encoding="utf-8"))["cutoffs"]
     d = load(args.scores, args.validation, th)

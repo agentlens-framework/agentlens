@@ -4,7 +4,9 @@ The v2 runs come as one zip per platform batch (a model on a harness, one attemp
 <data>/<harness>/<model>/attempt-<n>/<model>_<harness>_attempt<n>_<run id>.zip. Each bundle holds run_metadata.json
 and, per task, swebench.eval.x86_64.<task>-output.zip (the agent's output) with its logs. An attempt can have a
 second bundle with the tasks that were run again. <data>/grades.csv lists every graded run (harness, model,
-attempt, task, the platform's run id) with its pass/fail: official_grade, from the official SWE-bench harness.
+attempt, task, the platform's run id) with its pass/fail: official_grade, from the official SWE-bench harness. A row
+graded "no result" (the run never got going, e.g. the model service kept rejecting it) is a failed run without a
+trajectory, with the note "no result": every task keeps its 5 runs, and a run that did not finish counts as failed.
 
 For every row of grades.csv this script takes the task's output from the bundle named by the run id, reads it with
 the harness's export reader (harnesses/), checks it, and writes
@@ -15,9 +17,15 @@ the harness's export reader (harnesses/), checks it, and writes
         trace.json                        the trajectory as the SDK reads it (Trace.save), so scoring parses it once
         provenance.json                   the platform's run id, batch and start time
 
-and <data>/runs.csv, one row per run, and the run table results/v2_runs.csv (pool.write_table). Checks: the bundle and the task's output exist, the output holds the
-harness's trajectory, the model the run names is the model in grades.csv, there is a patch, the SDK reads the
-trajectory, and no credentials appear in it. Runs that fail a check are listed and left out of runs.csv.
+and <data>/runs.csv, one row per run, and the current version's run table results/<id>_runs.csv (pool.write_table). Checks: the bundle
+and the task's output exist, the output holds the harness's trajectory, the model the run names is the model in
+grades.csv, there is a patch, the SDK reads the trajectory, and no credentials appear in it. A credential the harness
+exposed to the agent (e.g. its LLM key, printed when the agent lists the environment) is replaced by "<redacted>"
+first, and the run notes it. Runs that fail a check are listed and left out of runs.csv.
+
+One exception: an OpenHands run that used up its step budget ends with the harness's MaxIterationsReached error and
+saves no trajectory. It is a failed run (graded fail) and is kept in runs.csv without a trajectory, with its step
+budget as its steps and the note "step limit", so it counts as a failed run without a score.
 
 Usage (requires the SDK: pip install ./sdk):
     python leaderboard/v2/prepare_runs.py /path/to/agentlens-v2-data --workers 8
@@ -29,6 +37,7 @@ import argparse
 import csv
 import json
 import logging
+import re
 import shutil
 import sys
 import tempfile
@@ -47,7 +56,17 @@ import importer  # noqa: E402
 HARNESSES = {"openhands": harnesses.openhands, "copilot-cli": harnesses.copilot}
 MEMBER = "swebench.eval.x86_64.{task}-output.zip"
 INDEX_FIELDS = ["harness", "model", "attempt", "task", "run_id", "passed", "format", "trajectory",
-                "trace", "patch", "steps", "session_model", "harness_version", "started"]
+                "trace", "patch", "steps", "session_model", "harness_version", "started", "note"]
+STEP_LIMIT = re.compile(r"MaxIterationsReached: Agent reached maximum iterations limit \((\d+)\)")
+
+
+def step_limit(out: Path) -> int | None:
+    """The step budget, if the run ended because it used it up (the OpenHands agent log says so)."""
+    for log in sorted(out.rglob("agent.log"), key=lambda p: len(p.parts)):
+        m = STEP_LIMIT.search(log.read_text(encoding="utf-8", errors="replace"))
+        if m:
+            return int(m.group(1))
+    return None
 
 
 def bundle_path(data: Path, harness: str, model: str, attempt: str, run: str) -> Path:
@@ -87,6 +106,15 @@ def prepare_bundle(job: tuple) -> tuple[list[dict], list[str]]:
                 problems.append(f"{where}: {e}")
                 continue
             hits = sorted(out.rglob(reader.EXPORT_FILE), key=lambda p: len(p.parts))
+            budget = step_limit(out) if not hits and harness == "openhands" else None
+            if not hits and budget and row["official_grade"] == "fail":
+                out_rows.append({
+                    "harness": harness, "model": model, "attempt": attempt, "task": task, "run_id": run,
+                    "passed": False, "format": "", "trajectory": "", "trace": "", "patch": "", "steps": budget,
+                    "session_model": "", "harness_version": "", "started": "", "note": "step limit"})
+                shutil.rmtree(out, ignore_errors=True)
+                inner.unlink()
+                continue
             if not hits:
                 problems.append(f"{where}: no {reader.EXPORT_FILE} in the task's output")
                 continue
@@ -106,9 +134,19 @@ def prepare_bundle(job: tuple) -> tuple[list[dict], list[str]]:
                 exp.errors.append("no trajectory")
             if exp.patch is None:
                 exp.errors.append("no patch")
+            redacted = False
+            if exp.trajectory:
+                text = exp.trajectory[1].decode("utf-8", "replace")
+                for rx in importer.SECRET_RES.values():
+                    text, n = rx.subn("<redacted>", text)
+                    redacted |= n > 0
+                if redacted:
+                    exp.trajectory = (exp.trajectory[0], text.encode("utf-8"))
             for label, rx in importer.SECRET_RES.items():
                 if exp.trajectory and rx.search(exp.trajectory[1].decode("utf-8", "replace")):
                     exp.errors.append(f"the trajectory contains what looks like {label}")
+                if exp.patch and rx.search(exp.patch):
+                    exp.errors.append(f"the patch contains what looks like {label}")
             if exp.errors:
                 problems += [f"{where}: {m}" for m in exp.errors]
                 continue
@@ -136,6 +174,7 @@ def prepare_bundle(job: tuple) -> tuple[list[dict], list[str]]:
                 "format": reader.SDK_FORMAT, "trajectory": rel(traj), "trace": rel(dest / "trace.json"),
                 "patch": rel(dest / "patch.diff"), "steps": sum(1 for s in tr.states.values() if s.log_entry),
                 "session_model": exp.model or "", "harness_version": exp.harness_version or "", "started": exp.started or "",
+                "note": "credential redacted" if redacted else "",
             })
             shutil.rmtree(out, ignore_errors=True)
             inner.unlink()
@@ -147,7 +186,7 @@ def main() -> None:
     ap.add_argument("data", type=Path, help="the folder with copilot-cli/, openhands/ and grades.csv")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--run-table", type=Path, default=None,
-                    help="where to write the run table (default: leaderboard/results/v2_runs.csv)")
+                    help="where to write the run table (default: the current version's, results/<id>_runs.csv)")
     args = ap.parse_args()
     data = args.data.resolve()
     grades = list(csv.DictReader((data / "grades.csv").open(encoding="utf-8")))
@@ -158,9 +197,14 @@ def main() -> None:
     unknown = sorted({r["harness"] for r in grades} - set(HARNESSES))
     if unknown:
         raise SystemExit(f"grades.csv names harnesses this script cannot read: {unknown}")
-    bad = sorted({r["official_grade"] for r in grades} - {"pass", "fail"})
+    bad = sorted({r["official_grade"] for r in grades} - {"pass", "fail", "no result"})
     if bad:
-        raise SystemExit(f"grades.csv has official_grade values other than pass/fail: {bad}")
+        raise SystemExit(f"grades.csv has official_grade values other than pass/fail/no result: {bad}")
+    no_result = [r for r in grades if r["official_grade"] == "no result"]
+    grades = [r for r in grades if r["official_grade"] != "no result"]
+    failed = [{"harness": r["harness"], "model": r["model"], "attempt": r["attempt"], "task": r["task"], "run_id": r["run"],
+               "passed": False, "format": "", "trajectory": "", "trace": "", "patch": "", "steps": 0, "session_model": "",
+               "harness_version": "", "started": "", "note": "no result"} for r in no_result]
     jobs = defaultdict(list)
     for r in grades:
         jobs[(r["harness"], r["model"], r["attempt"], r["run"])].append(r)
@@ -171,12 +215,17 @@ def main() -> None:
             rows += r
             problems += p
             print(f"{i}/{len(work)} bundles, {len(rows)} runs", flush=True)
+    rows += failed
     rows.sort(key=lambda r: (r["harness"], r["model"], int(r["attempt"]), r["task"]))
     with (data / "runs.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=INDEX_FIELDS)
         w.writeheader()
         w.writerows(rows)
-    print(f"\n{len(rows)} of {len(grades)} graded runs prepared -> {data / 'runs.csv'}")
+    print(f"\n{len(rows)} of {len(grades) + len(no_result)} graded runs prepared -> {data / 'runs.csv'} "
+          f"({sum(r['note'] == 'step limit' for r in rows)} without a trajectory: step limit; "
+          f"{len(failed)} without a result, counted as failed)")
+    for r in no_result:
+        print(f"no result (a failed run): {r['harness']}/{r['model']}/attempt-{r['attempt']}/{r['task']}")
     from v2 import pool
     table = args.run_table or pool.RUNS_TABLE   # the runs without their trace paths, for building the leaderboard
     pool.write_table(data, table)
